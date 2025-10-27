@@ -17,6 +17,8 @@
     ];
     rv32ima.machine.isRemote = true;
 
+    services.getty.autologinUser = "root";
+
     boot.initrd.availableKernelModules = [
       "ahci"
       "xhci_pci"

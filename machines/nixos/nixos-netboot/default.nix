@@ -25,8 +25,5 @@
     networking.firewall.allowedTCPPorts = [
       22
     ];
-
-    nixpkgs.hostPlatform = "x86_64-linux";
-    system.stateVersion = "25.11";
   };
 }

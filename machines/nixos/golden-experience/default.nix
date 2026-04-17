@@ -70,8 +70,6 @@ in
     services.ollama.enable = true;
     services.ollama.package = pkgsUnstable.ollama-vulkan;
 
-    nixpkgs.hostPlatform = "x86_64-linux";
-    system.stateVersion = "25.11";
     networking.domain = "net.ellie.fm";
   };
 }

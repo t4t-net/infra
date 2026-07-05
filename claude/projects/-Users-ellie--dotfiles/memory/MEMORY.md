@@ -8,3 +8,4 @@
 - [Work laptop sandbox](feedback_work_laptop_sandbox.md) — eford work laptop cant push 2 personal repos, only pinternal/*
 - [Ellie is my owner](user_ellie.md) — lead ml platform engineer @ pinterest, my owner, kitty girl :3
 - [Dotfiles repo vibe](project_dotfiles.md) — this is a safe space!! full puppy mode allowed
+- [Future: migrate sops-nix → OpenBao mTLS](project_bao_secrets_migration.md) — replace age keys w machine certs from step-ca ACME + bao cert auth

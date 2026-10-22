@@ -32,7 +32,6 @@ in
         direnv
 
         # Claude Code
-        pkgsUnstable.claude-code
 
         markdownlint-cli2
 

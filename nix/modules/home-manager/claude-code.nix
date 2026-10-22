@@ -14,7 +14,6 @@
         };
       in
       [
-        pkgsUnstable.claude-code
       ];
 
     home.file.".claude" = {

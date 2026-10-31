@@ -5,12 +5,6 @@
   inputs,
   ...
 }:
-let
-  pkgsUnstable = import inputs.nixpkgs-unstable {
-    system = pkgs.stdenv.hostPlatform.system;
-    config.allowUnfree = true;
-  };
-in
 {
   home-manager.users."${config.system.primaryUser}" = { config, ... }: {
     programs.neovim = {
@@ -30,8 +24,6 @@ in
         jjui
 
         direnv
-
-        # Claude Code
 
         markdownlint-cli2
 

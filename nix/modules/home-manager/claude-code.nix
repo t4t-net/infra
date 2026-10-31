@@ -6,15 +6,8 @@
 }:
 {
   home-manager.users."${config.system.primaryUser}" = { config, ... }: {
-    home.packages =
-      let
-        pkgsUnstable = import inputs.nixpkgs-unstable {
-          system = pkgs.stdenv.hostPlatform.system;
-          config.allowUnfree = true;
-        };
-      in
-      [
-      ];
+    home.packages = [
+    ];
 
     home.file.".claude" = {
       enable = true;

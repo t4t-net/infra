@@ -8,8 +8,6 @@
 {
   imports = [
     (self.lib.nixosModule "nixos/digitalocean-image")
-    (self.lib.nixosModule "nixos/home-manager")
-    (self.lib.nixosModule "nixos/update-dotfiles")
     (self.lib.nixosModule "nixos/machine-certificate")
     (self.lib.nixosModule "nixos/impermanence")
     (self.lib.nixosModule "nixos/backup")
@@ -17,7 +15,6 @@
     (self.lib.nixosModule "nixos/services/step-ca")
 
     (self.lib.nixosModule "users/root")
-    (self.lib.nixosModule "users/ellie")
   ];
 
   config = {
@@ -85,10 +82,8 @@
     services.openssh.enable = true;
     services.openssh.openFirewall = true;
 
-    programs.fish.enable = true;
-    programs.fish.useBabelfish = true;
-
     networking.domain = "sfo.t4t.net";
-    system.primaryUser = "ellie";
+    # no ellie user on th ca, root is th only login. th option has no default so it stays set
+    system.primaryUser = "root";
   };
 }

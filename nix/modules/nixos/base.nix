@@ -97,7 +97,9 @@
     # every switch (stc exit 4), and there's nothing to commit anyway since the cmdline is stable
     # (the newline in machine-id.text matters 2: systemd's transient overmount writes "<id>\n", so without
     # it the store path reads back w a different nar hash nd substituting it from that host fails)
-    systemd.suppressedSystemUnits = lib.optional (vars' ? machineID) "systemd-machine-id-commit.service";
+    systemd.suppressedSystemUnits = lib.optional (
+      vars' ? machineID
+    ) "systemd-machine-id-commit.service";
 
     security.pki.certificates = [
       ''

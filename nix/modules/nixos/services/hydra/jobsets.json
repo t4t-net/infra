@@ -1,0 +1,15 @@
+{
+  "main": {
+    "enabled": 1,
+    "hidden": 0,
+    "type": 1,
+    "flake": "github:t4t-net/infra?dir=nix",
+    "description": "Builds off of the master branch",
+    "checkinterval": 10,
+    "schedulingshares": 1,
+    "enableemail": 0,
+    "emailoverride": "",
+    "keepnr": 1,
+    "inputs": {}
+  }
+}

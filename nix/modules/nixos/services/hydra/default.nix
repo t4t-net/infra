@@ -6,8 +6,9 @@
   ...
 }:
 let
-  # /etc/nix/machines only has the *other* builders, so without this hydra never builds on the box
-  # it lives on. "localhost" makes the queue runner use the local daemon, no ssh
+  # th only place hydra builds. whatever it builds gets signed with th key th whole fleet trusts, so
+  # no other box goes in here unless it's as locked down as this one. "localhost" makes th queue
+  # runner use th local daemon, no ssh
   localBuilder = pkgs.writeText "hydra-local-builder" ''
     localhost ${vars'.system} - ${toString vars'.build.maxJobs} ${toString vars'.build.speedFactor} ${lib.concatStringsSep "," vars'.build.supportedFeatures} -
   '';
@@ -47,6 +48,14 @@ in
       group = "nogroup";
     };
 
+    # jobsets.json is th source of truth 4 infra:main once th project is declarative, nd hydra then
+    # refuses jobset edits. turning that on is a manual step in th project settings (it lives in
+    # hydra's db), at https://hydra.tail09d5b.ts.net/project/infra/edit :
+    #   Declarative spec file: nix/modules/nixos/services/hydra/jobsets.json
+    #   Declarative input type: Git checkout
+    #   Declarative input value: https://github.com/t4t-net/infra main
+    # th branch has 2 b spelled out, git inputs default 2 master. leave enable_dynamic_run_command
+    # out of th spec: hydra treats any defined value as true, even false, nd dies
     services.hydra = {
       enable = true;
       # 26.05's hydra (5decc46c) has GHSA-rqvm-hhh5-vrx7, unauthenticated `/log/..hydra.conf` reads
@@ -64,10 +73,7 @@ in
       });
       hydraURL = "https://hydra.tail09d5b.ts.net";
       notificationSender = "hydra@t4t.net";
-      buildMachinesFiles = [
-        "/etc/nix/machines"
-        localBuilder
-      ];
+      buildMachinesFiles = [ localBuilder ];
       useSubstitutes = true;
       smtpHost = "smtp.fastmail.com";
       # max_db_connections caps the queue-runner's connection pool (hydra defaults it to 128, more
@@ -109,13 +115,6 @@ in
     systemd.services.hydra-queue-runner = {
       serviceConfig.EnvironmentFile = "${config.sops.secrets."services/hydra/r2".path}";
     };
-
-    # the queue runner spawns ssh to remote builders as hydra-queue-runner, not root, so it has
-    # to own the builder key. root's nix-daemon can still read it, and ssh only refuses loose
-    # perms on keys owned by the calling user
-    systemd.tmpfiles.rules = [
-      "z /persist/etc/nix/builder_ed25519 0400 hydra-queue-runner root"
-    ];
 
     rv32ima.machine.tailscale.services.hydra = {
       targetUnit = "hydra-server.service";

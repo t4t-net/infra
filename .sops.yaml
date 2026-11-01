@@ -104,6 +104,11 @@ creation_rules:
     - age:
       - *1password
       - *iris
+  # tailnet acl, encrypted cuz it names ppl on th tailnet. only ellie applies it, from her laptop
+  - path_regex: tailscale/policy\.hujson\.enc$
+    key_groups:
+    - age:
+      - *1password
   # discord webhook hydra-deploy pings when a box needs a reboot
   - path_regex: secrets/hydra-deploy\.yaml$
     key_groups:

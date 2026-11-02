@@ -87,9 +87,10 @@ in
         rootCA = ../../../../../certificates/root-ca.crt;
         intermediateCA = ../../../../../certificates/intermediate-ca.crt;
         # x5c takes its sans from th token, not th leaf, so any host could mint a leaf 4 another
-        # host's name nd then get that host's ssh cert. nothing needs x509 from x5c, so it gets none
-        x5cX509Template = pkgs.writeText "x5c-x509.tpl" ''
-          {{- fail "unauthorized: x5c only signs ssh host certificates" -}}
+        # host's name nd then get that host's ssh cert. google's x509 path skips googleSSHTemplate
+        # nd ends up in th same place. acme is th only thing that needs x509, so these get none
+        noX509Template = pkgs.writeText "no-x509.tpl" ''
+          {{- fail "unauthorized: this provisioner doesnt sign x509 certificates" -}}
         '';
         # x5c puts .Type nd .Principals in th token, nd whoever holds a leaf writes th token. so
         # without this any leaf could mint a user cert 4 "ellie". a host gets th names on its leaf,
@@ -201,7 +202,7 @@ in
               };
               options = {
                 x509 = {
-                  templateFile = "${x5cX509Template}";
+                  templateFile = "${noX509Template}";
                 };
                 ssh = {
                   templateFile = "${x5cSSHTemplate}";
@@ -227,6 +228,9 @@ in
                 disableRenewal = true;
               };
               options = {
+                x509 = {
+                  templateFile = "${noX509Template}";
+                };
                 ssh = {
                   templateFile = "${googleSSHTemplate}";
                 };

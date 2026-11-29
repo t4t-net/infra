@@ -33,6 +33,11 @@
     services.slskd.nginx.listenAddresses = [ "127.0.0.1" ];
 
     systemd.services.slskd.serviceConfig.UMask = "000";
+    # dotnet >= 8.0.33 keeps named mutexes under $XDG_RUNTIME_DIR/.dotnet/shm
+    # (falling back 2 $HOME). slskd is a system user w no /run/user/<uid>, so
+    # its singleton mutex fails 2 open nd it exits on startup. give it its own.
+    systemd.services.slskd.serviceConfig.RuntimeDirectory = "slskd";
+    systemd.services.slskd.environment.XDG_RUNTIME_DIR = "/run/slskd";
 
     rv32ima.machine.tailscale.services.pawpatch-slskd = {
       targetUnit = "slskd.service";

@@ -152,8 +152,8 @@
     systemd.network.networks."10-usernet" = {
       matchConfig.Type = "ether";
       networkConfig.DHCP = "yes";
-      # corporate macOS VPNs (utun) have smaller MTUs than vmnet's 1500, blackholing TLS handshakes
-      linkConfig.MTUBytes = 1280;
+      # GlobalProtect VPN on macOS drops packets >1200 bytes from vmnet, blackholing TLS handshakes
+      linkConfig.MTUBytes = 1200;
       dhcpV4Config.UseMTU = false;
     };
 

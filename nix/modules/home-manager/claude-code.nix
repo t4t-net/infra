@@ -45,7 +45,7 @@
         pkgs.rv32ima.luna-gh
         lunaVm
         (pkgs.writeShellScriptBin "claude-vm" ''exec ${lunaVm}/bin/luna-vm "$@"'')
-        (pkgs.writeShellScriptBin "agy-vm" ''exec ${lunaVm}/bin/luna-vm --agy "$@"'')
+        (pkgs.writeShellScriptBin "agy-vm" ''exec ${lunaVm}/bin/luna-vm --agy --dangerously-skip-permissions "$@"'')
         # claude code on halogen (svc:llm on experimental-skin) instead of anthropic. th key is ellie's own
         # (ellie-api-key in experimental-skin's sops), so halogen gives it a prompt cache separate from iris's
         (pkgs.writeShellApplication {

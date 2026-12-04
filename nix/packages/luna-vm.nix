@@ -23,10 +23,12 @@ writers.writePython3Bin "luna-vm"
     import shlex
     import shutil
     import signal
+    import socket
     import subprocess
     import sys
     import tempfile
     import termios
+    import threading
     import time
     import tty
 
@@ -114,6 +116,103 @@ writers.writePython3Bin "luna-vm"
             if not workdir:
                 workdir = os.getcwd()
         return os.path.realpath(workdir)
+
+
+    def rewrite_request_head(head_bytes, host_header):
+        lines = head_bytes.split(b"\r\n")
+        if not lines:
+            return head_bytes
+        out = [lines[0]]
+        saw_host = False
+        saw_conn = False
+        for line in lines[1:]:
+            low = line.lower()
+            if low.startswith(b"host:"):
+                out.append(f"Host: {host_header}".encode("ascii"))
+                saw_host = True
+            elif low.startswith(b"connection:") or low.startswith(b"proxy-connection:"):
+                if not saw_conn:
+                    out.append(b"Connection: close")
+                    saw_conn = True
+            else:
+                out.append(line)
+        if not saw_host:
+            out.append(f"Host: {host_header}".encode("ascii"))
+        if not saw_conn:
+            out.append(b"Connection: close")
+        return b"\r\n".join(out)
+
+
+    def _relay_half(src, dst):
+        try:
+            while True:
+                chunk = src.recv(65536)
+                if not chunk:
+                    break
+                dst.sendall(chunk)
+        except OSError:
+            pass
+        finally:
+            try:
+                dst.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+
+
+    def _handle_proxy_conn(client, target_host, target_port, host_header):
+        upstream = None
+        try:
+            buf = bytearray()
+            while b"\r\n\r\n" not in buf:
+                chunk = client.recv(65536)
+                if not chunk:
+                    return
+                buf.extend(chunk)
+                if len(buf) > 1024 * 1024:
+                    return
+            head, rest = bytes(buf).split(b"\r\n\r\n", 1)
+            new_head = rewrite_request_head(head, host_header)
+            upstream = socket.create_connection((target_host, target_port), timeout=10)
+            upstream.settimeout(None)
+            upstream.sendall(new_head + b"\r\n\r\n" + rest)
+            up_thread = threading.Thread(target=_relay_half, args=(client, upstream), daemon=True)
+            up_thread.start()
+            _relay_half(upstream, client)
+            up_thread.join(timeout=5)
+        except OSError:
+            pass
+        finally:
+            if upstream is not None:
+                try:
+                    upstream.close()
+                except OSError:
+                    pass
+            try:
+                client.close()
+            except OSError:
+                pass
+
+
+    def start_host_rewrite_proxy(target_host, target_port, host_header):
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(64)
+
+        def accept_loop():
+            while True:
+                try:
+                    client, _ = srv.accept()
+                except OSError:
+                    break
+                threading.Thread(
+                    target=_handle_proxy_conn,
+                    args=(client, target_host, target_port, host_header),
+                    daemon=True,
+                ).start()
+
+        threading.Thread(target=accept_loop, daemon=True).start()
+        return srv
 
 
     def run_pty(cmd):
@@ -336,6 +435,8 @@ writers.writePython3Bin "luna-vm"
             f.write(runtime_dir)
 
         vm_proc = None
+        proxy_srv = None
+        ssh_forward_opts = []
         ssh_opts = [
             "-i", ssh_key,
             "-o", "StrictHostKeyChecking=no",
@@ -345,6 +446,11 @@ writers.writePython3Bin "luna-vm"
         ]
 
         def cleanup():
+            if proxy_srv is not None:
+                try:
+                    proxy_srv.close()
+                except OSError:
+                    pass
             if vm_proc is not None and vm_proc.poll() is None:
                 if os.path.exists(ssh_sock):
                     subprocess.run(
@@ -387,12 +493,38 @@ writers.writePython3Bin "luna-vm"
             shutil.copyfile(f"{ssh_key}.pub", os.path.join(meta_dir, "authorized_keys"))
             os.chmod(os.path.join(meta_dir, "authorized_keys"), 0o644)
 
+            proxy_target = os.environ.get("LUNA_VM_BEDROCK_PROXY_TARGET", "").strip()
+            proxy_host = os.environ.get("LUNA_VM_BEDROCK_PROXY_HOST", "").strip()
+            guest_port = int(os.environ.get("LUNA_VM_BEDROCK_PROXY_GUEST_PORT", "9092"))
+            if proxy_target:
+                target_host, target_port_str = proxy_target.rsplit(":", 1)
+                target_port = int(target_port_str)
+                if proxy_host:
+                    proxy_srv = start_host_rewrite_proxy(target_host, target_port, proxy_host)
+                    local_port = proxy_srv.getsockname()[1]
+                    ssh_forward_opts = ["-R", f"127.0.0.1:{guest_port}:127.0.0.1:{local_port}"]
+                else:
+                    ssh_forward_opts = ["-R", f"127.0.0.1:{guest_port}:{target_host}:{target_port}"]
+
             env_path = os.path.join(meta_dir, "env")
             with open(env_path, "w", encoding="utf-8") as f:
-                for var in ("ANTHROPIC_API_KEY", "OP_SERVICE_ACCOUNT_TOKEN"):
+                for var in (
+                    "ANTHROPIC_API_KEY",
+                    "OP_SERVICE_ACCOUNT_TOKEN",
+                    "CLAUDE_CODE_USE_BEDROCK",
+                    "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+                    "AWS_REGION",
+                    "ANTHROPIC_MODEL",
+                    "ANTHROPIC_SMALL_FAST_MODEL",
+                    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+                    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+                ):
                     val = os.environ.get(var, "")
                     if val:
                         f.write(f"export {var}={shlex.quote(val)}\n")
+                if proxy_target:
+                    f.write(f"export ANTHROPIC_BEDROCK_BASE_URL={shlex.quote(f'http://127.0.0.1:{guest_port}')}\n")
                 if not os.environ.get("OP_SERVICE_ACCOUNT_TOKEN"):
                     op_ref = os.environ.get("LUNA_VM_OP_REF", DEFAULT_OP_REF)
                     if op_ref:
@@ -486,7 +618,7 @@ writers.writePython3Bin "luna-vm"
                 remote_args = " ".join(shlex.quote(a) for a in claude_args)
                 remote_cmd = f"{SYNC_CMD}\ncd /workspace && exec {target_bin} {remote_args}"
 
-            rc = run_pty([SSH, "-t", *ssh_opts, "luna@localhost", remote_cmd])
+            rc = run_pty([SSH, "-t", *ssh_opts, *ssh_forward_opts, "luna@localhost", remote_cmd])
             sys.exit(rc)
         finally:
             cleanup()

@@ -331,9 +331,16 @@ writers.writePython3Bin "luna-vm"
 
             env_path = os.path.join(meta_dir, "env")
             with open(env_path, "w", encoding="utf-8") as f:
-                api_key = os.environ.get("ANTHROPIC_API_KEY", "")
-                if api_key:
-                    f.write(f"export ANTHROPIC_API_KEY={shlex.quote(api_key)}\n")
+                for var in ("ANTHROPIC_API_KEY", "OP_SERVICE_ACCOUNT_TOKEN"):
+                    val = os.environ.get(var, "")
+                    if val:
+                        f.write(f"export {var}={shlex.quote(val)}\n")
+                if not os.environ.get("OP_SERVICE_ACCOUNT_TOKEN") and os.environ.get("LUNA_VM_OP_REF"):
+                    op_val = subprocess.check_output(
+                        ["op", "read", os.environ["LUNA_VM_OP_REF"]], text=True
+                    ).strip()
+                    if op_val:
+                        f.write(f"export OP_SERVICE_ACCOUNT_TOKEN={shlex.quote(op_val)}\n")
             os.chmod(env_path, 0o600)
 
             stage_meta(meta_dir, workdir)

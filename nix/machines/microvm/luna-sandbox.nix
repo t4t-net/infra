@@ -148,10 +148,16 @@
     };
 
     networking.useNetworkd = true;
+    # systemd-networkd clamps MTUBytes up to 1280 whenever IPv6 is enabled on a link;
+    networking.enableIPv6 = false;
     systemd.network.enable = true;
     systemd.network.networks."10-usernet" = {
       matchConfig.Type = "ether";
-      networkConfig.DHCP = "yes";
+      networkConfig = {
+        DHCP = "ipv4";
+        LinkLocalAddressing = "no";
+        IPv6AcceptRA = false;
+      };
       linkConfig.MTUBytes = 1200;
       dhcpV4Config.UseMTU = false;
     };

@@ -148,10 +148,17 @@
     };
 
     networking.useNetworkd = true;
+    # systemd-networkd clamps MTUBytes up to 1280 whenever IPv6 is enabled on a link;
+    # vmnet usernet is IPv4-only and GlobalProtect needs MTU 1200.
+    networking.enableIPv6 = false;
     systemd.network.enable = true;
     systemd.network.networks."10-usernet" = {
       matchConfig.Type = "ether";
-      networkConfig.DHCP = "yes";
+      networkConfig = {
+        DHCP = "ipv4";
+        LinkLocalAddressing = "no";
+        IPv6AcceptRA = false;
+      };
       # GlobalProtect VPN on macOS drops packets >1200 bytes from vmnet, blackholing TLS handshakes
       linkConfig.MTUBytes = 1200;
       dhcpV4Config.UseMTU = false;

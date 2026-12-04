@@ -158,7 +158,14 @@
                   )
                 ) nixosMachineFiles
               )
-            );
+            )
+            // {
+              luna-sandbox = nixpkgs.lib.nixosSystem {
+                system = "aarch64-linux";
+                specialArgs = { inherit self inputs; };
+                modules = [ ./machines/microvm/luna-sandbox.nix ];
+              };
+            };
 
             colmenaHive = colmena.lib.makeHive self.outputs.colmena;
 
@@ -167,6 +174,7 @@
                 blacklistedNodes = [
                   "nixos-netboot"
                   "ca-node"
+                  "luna-sandbox"
                 ];
                 conf = lib.attrsets.filterAttrs (
                   name: _:
@@ -334,6 +342,12 @@
           {
             legacyPackages = {
               inherit (pkgs) rv32ima;
+            };
+
+            packages = pkgs.lib.optionalAttrs (system == "aarch64-darwin") {
+              luna-vm = pkgs.callPackage ./lib/luna-vm.nix {
+                vm = self.nixosConfigurations.luna-sandbox;
+              };
             };
 
             devShells.default = pkgs.rv32ima.shell;

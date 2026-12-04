@@ -345,9 +345,7 @@
             };
 
             packages = pkgs.lib.optionalAttrs (system == "aarch64-darwin") {
-              luna-vm = pkgs.callPackage ./lib/luna-vm.nix {
-                vm = self.nixosConfigurations.luna-sandbox;
-              };
+              inherit (pkgs.rv32ima) luna-vm;
             };
 
             devShells.default = pkgs.rv32ima.shell;

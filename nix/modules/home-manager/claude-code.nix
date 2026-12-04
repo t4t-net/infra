@@ -2,14 +2,13 @@
   pkgs,
   config,
   inputs,
-  self,
   ...
 }:
 {
   home-manager.users."${config.system.primaryUser}" =
     { config, lib, ... }:
     let
-      lunaVm = self.packages.${pkgs.stdenv.hostPlatform.system}.luna-vm;
+      lunaVm = pkgs.rv32ima.luna-vm;
       voiceHooks = pkgs.rv32ima.luna-voice-hooks;
       # th hook events this module owns in ~/.claude/settings.json!! other events nd keys r left alone
       managedHooks = {

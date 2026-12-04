@@ -290,6 +290,8 @@ writers.writePython3Bin "luna-vm"
         ssh_key = os.path.join(runtime_dir, "id_ed25519")
         ssh_opts = [
             "-i", ssh_key,
+            "-o", "IdentitiesOnly=yes",
+            "-o", "IdentityAgent=none",
             "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=/dev/null",
             "-o", "LogLevel=ERROR",
@@ -339,6 +341,8 @@ writers.writePython3Bin "luna-vm"
         vm_proc = None
         ssh_opts = [
             "-i", ssh_key,
+            "-o", "IdentitiesOnly=yes",
+            "-o", "IdentityAgent=none",
             "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=/dev/null",
             "-o", "LogLevel=ERROR",

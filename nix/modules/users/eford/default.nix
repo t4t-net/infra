@@ -57,6 +57,9 @@
       "SERIOUS_MODE_NO_FUNNY_BUSINESS" = "1";
       # personal 1p vault item for luna-t4t[bot], not on work laptop
       "LUNA_VM_OP_REF" = "";
+      # tunnel bedrock api calls through the work laptop's local mTLS proxy
+      "LUNA_VM_BEDROCK_PROXY_TARGET" = "127.0.0.1:9092";
+      "LUNA_VM_BEDROCK_PROXY_HOST" = "bedrock.pinadmin.com";
     };
 
     home.username = "eford";

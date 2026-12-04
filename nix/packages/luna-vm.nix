@@ -46,6 +46,7 @@ writers.writePython3Bin "luna-vm"
     Options:
       --shell             Drop into an interactive bash shell instead of claude
       --agy               Launch antigravity-cli (agy) instead of claude
+      --attach            Attach an interactive shell (or -- cmd...) to a running luna-vm
       --workspace <dir>   Share <dir> as /workspace (default: jj/git root or $PWD)
       --size <size>       Initial size for persist.img if creating it (default: 20G)
       -h, --help          Show this help"""
@@ -64,6 +65,9 @@ writers.writePython3Bin "luna-vm"
                 i += 1
             elif arg == "--agy":
                 mode = "agy"
+                i += 1
+            elif arg == "--attach":
+                mode = "attach"
                 i += 1
             elif arg == "--workspace":
                 if i + 1 >= len(argv):
@@ -247,15 +251,65 @@ writers.writePython3Bin "luna-vm"
           -f /run/luna-meta/merge-settings.jq > ~/.gemini/antigravity-cli/settings.json.tmp
         mv ~/.gemini/antigravity-cli/settings.json.tmp ~/.gemini/antigravity-cli/settings.json
       fi
+      export PATH="$PATH:/usr/bin:/bin"
     """
+
+
+    def find_running_runtime_dir(state_dir):
+        marker = os.path.join(state_dir, "runtime_dir")
+        if os.path.isfile(marker):
+            with open(marker, "r", encoding="utf-8") as f:
+                cand = f.read().strip()
+            if (
+                cand
+                and os.path.exists(os.path.join(cand, "ssh.sock"))
+                and os.path.isfile(os.path.join(cand, "id_ed25519"))
+            ):
+                return cand
+        tmpdir = tempfile.gettempdir()
+        candidates = []
+        for name in os.listdir(tmpdir):
+            if name.startswith("luna-vm."):
+                cand = os.path.join(tmpdir, name)
+                sock = os.path.join(cand, "ssh.sock")
+                key = os.path.join(cand, "id_ed25519")
+                if os.path.exists(sock) and os.path.isfile(key):
+                    candidates.append((os.path.getmtime(sock), cand))
+        if candidates:
+            candidates.sort(reverse=True)
+            return candidates[0][1]
+        return ""
+
+
+    def attach_vm(state_dir, extra_args):
+        runtime_dir = find_running_runtime_dir(state_dir)
+        if not runtime_dir:
+            sys.exit("luna-vm: no running luna-vm found")
+        ssh_sock = os.path.join(runtime_dir, "ssh.sock")
+        ssh_key = os.path.join(runtime_dir, "id_ed25519")
+        ssh_opts = [
+            "-i", ssh_key,
+            "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "LogLevel=ERROR",
+            "-o", f"ProxyCommand={SOCAT} STDIO UNIX-CONNECT:{ssh_sock}",
+        ]
+        if extra_args:
+            remote_cmd = "cd /workspace && " + " ".join(shlex.quote(a) for a in extra_args)
+        else:
+            remote_cmd = "cd /workspace && exec bash -l"
+        sys.exit(run_pty([SSH, "-t", *ssh_opts, "luna@localhost", remote_cmd]))
 
 
     def main():
         mode, workdir, persist_size, claude_args = parse_args(sys.argv[1:])
-        workdir = detect_workdir(workdir)
 
         xdg_data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
         state_dir = os.path.join(xdg_data, "luna-vm")
+        if mode == "attach":
+            attach_vm(state_dir, claude_args)
+
+        workdir = detect_workdir(workdir)
         persist_img = os.path.join(state_dir, "persist.img")
         lock_file = os.path.join(state_dir, "persist.lock")
         os.makedirs(state_dir, exist_ok=True)
@@ -276,7 +330,10 @@ writers.writePython3Bin "luna-vm"
         meta_dir = os.path.join(runtime_dir, "meta")
         ssh_sock = os.path.join(runtime_dir, "ssh.sock")
         ssh_key = os.path.join(runtime_dir, "id_ed25519")
+        runtime_marker = os.path.join(state_dir, "runtime_dir")
         os.makedirs(meta_dir, exist_ok=True)
+        with open(runtime_marker, "w", encoding="utf-8") as f:
+            f.write(runtime_dir)
 
         vm_proc = None
         ssh_opts = [
@@ -305,6 +362,13 @@ writers.writePython3Bin "luna-vm"
                         vm_proc.wait(timeout=5)
                     except subprocess.TimeoutExpired:
                         vm_proc.kill()
+            if os.path.isfile(runtime_marker):
+                try:
+                    with open(runtime_marker, "r", encoding="utf-8") as f:
+                        if f.read().strip() == runtime_dir:
+                            os.unlink(runtime_marker)
+                except OSError:
+                    pass
             shutil.rmtree(runtime_dir, ignore_errors=True)
 
         def on_signal(signum, _frame):

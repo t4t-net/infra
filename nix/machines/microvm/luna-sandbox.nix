@@ -1,4 +1,5 @@
 {
+  config,
   inputs,
   lib,
   pkgs,
@@ -99,7 +100,17 @@
     systemd.tmpfiles.rules = [
       "d /persist/home/luna 0755 luna users -"
       "d /persist/nix-rw-store 0755 root root -"
+      "L+ /bin/bash - - - - ${pkgs.bashInteractive}/bin/bash"
     ];
+
+    # _EXEBOX (agy's command runner) bind-mounts /usr and /nix/store but not
+    # /run/current-system/sw/bin, so expose systemPackages in /usr/bin.
+    system.activationScripts.usrbin.text = ''
+      ${pkgs.coreutils}/bin/mkdir -p /usr/bin
+      for p in ${config.system.path}/bin/*; do
+        [ -e "$p" ] && ${pkgs.coreutils}/bin/ln -sfn "$(${pkgs.coreutils}/bin/readlink -f "$p")" "/usr/bin/''${p##*/}"
+      done
+    '';
 
     users.users.luna = {
       isNormalUser = true;

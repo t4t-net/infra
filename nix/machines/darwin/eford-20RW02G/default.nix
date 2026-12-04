@@ -7,6 +7,7 @@
 {
   imports = [
     (self.lib.nixosModule "darwin/workstation")
+    (self.lib.nixosModule "darwin/linux-builder")
     (self.lib.nixosModule "darwin/nix-sshd-proxy")
     (self.lib.nixosModule "darwin/rex-socket-proxy")
     (self.lib.nixosModule "users/eford")
@@ -43,6 +44,12 @@
     nix.optimise.automatic = true;
     nix.settings.min-free = 5 * 1024 * 1024 * 1024;
     nix.settings.max-free = 20 * 1024 * 1024 * 1024;
+
+    nix.linux-builder = {
+      enable = true;
+      ephemeral = true;
+      maxJobs = 10;
+    };
 
     nix.settings.max-jobs = 10;
     nix.distributedBuilds = true;

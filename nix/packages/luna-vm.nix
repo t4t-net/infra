@@ -8,6 +8,7 @@
   defaultOpRef ? "op://Employee/luna-sandbox-sa/credential",
   defaultBedrockProxyTarget ? "",
   defaultBedrockProxyHost ? "",
+  defaultInternetProxyTarget ? "",
 }:
 let
   runner = inputs.self.nixosConfigurations.luna-sandbox.config.microvm.runner.vfkit;
@@ -42,6 +43,7 @@ writers.writePython3Bin "luna-vm"
     DEFAULT_OP_REF = "${defaultOpRef}"
     DEFAULT_BEDROCK_PROXY_TARGET = "${defaultBedrockProxyTarget}"
     DEFAULT_BEDROCK_PROXY_HOST = "${defaultBedrockProxyHost}"
+    DEFAULT_INTERNET_PROXY_TARGET = "${defaultInternetProxyTarget}"
     MICROVM_RUN = "${runner}/bin/microvm-run"
 
     USAGE = """\
@@ -511,9 +513,27 @@ writers.writePython3Bin "luna-vm"
                 if proxy_host:
                     proxy_srv = start_host_rewrite_proxy(target_host, target_port, proxy_host)
                     local_port = proxy_srv.getsockname()[1]
-                    ssh_forward_opts = ["-R", f"127.0.0.1:{guest_port}:127.0.0.1:{local_port}"]
+                    ssh_forward_opts += ["-R", f"127.0.0.1:{guest_port}:127.0.0.1:{local_port}"]
                 else:
-                    ssh_forward_opts = ["-R", f"127.0.0.1:{guest_port}:{target_host}:{target_port}"]
+                    ssh_forward_opts += ["-R", f"127.0.0.1:{guest_port}:{target_host}:{target_port}"]
+
+            # host-side internet CONNECT proxy (e.g. ai-sandbox's restricted-local-proxy on 9093)
+            inet_proxy_target = os.environ.get("LUNA_VM_INTERNET_PROXY_TARGET", DEFAULT_INTERNET_PROXY_TARGET).strip()
+            inet_guest_port = int(os.environ.get("LUNA_VM_INTERNET_PROXY_GUEST_PORT", "9093"))
+            proxy_vars = {}
+            if inet_proxy_target:
+                ssh_forward_opts += ["-R", f"127.0.0.1:{inet_guest_port}:{inet_proxy_target}"]
+                inet_proxy_url = f"http://127.0.0.1:{inet_guest_port}"
+                no_proxy = "localhost,127.0.0.1,::1"
+                for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+                    proxy_vars[name] = inet_proxy_url
+                proxy_vars["NO_PROXY"] = no_proxy
+                proxy_vars["no_proxy"] = no_proxy
+            # systemd EnvironmentFile for nix-daemon; always written so stale vars never linger
+            with open(os.path.join(meta_dir, "proxy.env"), "w", encoding="utf-8") as f:
+                for name, val in proxy_vars.items():
+                    f.write(f"{name}={val}\n")
+            os.chmod(os.path.join(meta_dir, "proxy.env"), 0o644)
 
             env_path = os.path.join(meta_dir, "env")
             with open(env_path, "w", encoding="utf-8") as f:
@@ -538,6 +558,8 @@ writers.writePython3Bin "luna-vm"
                         f.write("export CLAUDE_CODE_USE_BEDROCK=1\n")
                     if not os.environ.get("CLAUDE_CODE_SKIP_BEDROCK_AUTH"):
                         f.write("export CLAUDE_CODE_SKIP_BEDROCK_AUTH=1\n")
+                for name, val in proxy_vars.items():
+                    f.write(f"export {name}={shlex.quote(val)}\n")
                 if not os.environ.get("OP_SERVICE_ACCOUNT_TOKEN"):
                     op_ref = os.environ.get("LUNA_VM_OP_REF", DEFAULT_OP_REF).strip()
                     if op_ref and op_ref.lower() not in ("none", "0", "false"):

@@ -25,6 +25,11 @@ in
       default = "";
       description = "Optional Host header value to rewrite onto requests sent to bedrockProxyTarget.";
     };
+    internetProxyTarget = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      description = "Optional host:port of a host-side HTTP CONNECT proxy to reverse-tunnel into luna-sandbox as 127.0.0.1:9093 and export as HTTP(S)_PROXY.";
+    };
   };
 
   config = {
@@ -35,6 +40,7 @@ in
           defaultOpRef = lunaVmCfg.opRef;
           defaultBedrockProxyTarget = lunaVmCfg.bedrockProxyTarget;
           defaultBedrockProxyHost = lunaVmCfg.bedrockProxyHost;
+          defaultInternetProxyTarget = lunaVmCfg.internetProxyTarget;
         };
       voiceHooks = pkgs.rv32ima.luna-voice-hooks;
       # th hook events this module owns in ~/.claude/settings.json!! other events nd keys r left alone

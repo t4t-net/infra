@@ -149,6 +149,10 @@
       };
     };
 
+    # luna-vm writes HTTP(S)_PROXY/NO_PROXY here wen an internet proxy is configured (empty otherwise).
+    # nix-daemon is socket-activated so it reads this after the luna-meta virtiofs mount is up.
+    systemd.services.nix-daemon.serviceConfig.EnvironmentFile = [ "-/run/luna-meta/proxy.env" ];
+
     networking.useNetworkd = true;
     systemd.network.enable = true;
     systemd.network.networks."10-usernet" = {

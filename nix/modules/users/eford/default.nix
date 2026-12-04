@@ -5,6 +5,11 @@
   ...
 }:
 {
+  rv32ima.lunaVm = {
+    # personal 1p vault item for luna-t4t[bot], not on work laptop
+    opRef = "";
+  };
+
   users.users."eford" = {
     shell = pkgs.fish;
     home = "/Users/eford";

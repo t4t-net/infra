@@ -130,6 +130,8 @@
         KbdInteractiveAuthentication = false;
         PermitRootLogin = "no";
         StrictModes = false;
+        # all vsock-ssh-proxy connections arrive from 127.0.0.1
+        PerSourcePenalties = "no";
       };
     };
 
@@ -148,8 +150,6 @@
     };
 
     networking.useNetworkd = true;
-    # systemd-networkd clamps MTUBytes up to 1280 whenever IPv6 is enabled on a link;
-    networking.enableIPv6 = false;
     systemd.network.enable = true;
     systemd.network.networks."10-usernet" = {
       matchConfig.Type = "ether";
@@ -158,8 +158,26 @@
         LinkLocalAddressing = "no";
         IPv6AcceptRA = false;
       };
-      linkConfig.MTUBytes = 1200;
       dhcpV4Config.UseMTU = false;
+    };
+
+    # systemd-networkd clamps MTUBytes < 1280 back up to 1280 unless ipv6.disable=1 is set
+    # VPN packets don't blackhole while keeping lo + kernel IPv6 intact.
+    systemd.services.usernet-mtu = {
+      after = [ "systemd-networkd.service" "network-online.target" ];
+      wants = [ "network-online.target" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        for dev in /sys/class/net/*; do
+          iface="''${dev##*/}"
+          [ "$iface" = "lo" ] && continue
+          ${pkgs.iproute2}/bin/ip link set dev "$iface" mtu 1200
+        done
+      '';
     };
 
     environment.etc."luna-sandbox-context.md".text = ''

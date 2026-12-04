@@ -11,6 +11,8 @@
     # tunnel bedrock api calls through the work laptop's local mTLS proxy
     bedrockProxyTarget = "127.0.0.1:9092";
     bedrockProxyHost = "bedrock.pinadmin.com";
+    # ai-sandbox's restricted-local-proxy (denylist CONNECT proxy, logs to /var/log/ai_sandboxing/proxy)
+    internetProxyTarget = "127.0.0.1:9093";
   };
 
   users.users."eford" = {

@@ -153,6 +153,7 @@
     '';
 
     environment.systemPackages = with pkgs; [
+      _1password-cli
       bashInteractive
       curl
       e2fsprogs

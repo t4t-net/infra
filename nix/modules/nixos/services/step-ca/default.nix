@@ -87,14 +87,15 @@ in
         rootCA = ../../../../../certificates/root-ca.crt;
         intermediateCA = ../../../../../certificates/intermediate-ca.crt;
         # x5c takes its sans from th token, not th leaf, so any host could mint a leaf 4 another
-        # host's name nd then get that host's ssh cert. nothing needs x509 from x5c, so it gets none
-        x5cX509Template = pkgs.writeText "x5c-x509.tpl" ''
-          {{- fail "unauthorized: x5c only signs ssh host certificates" -}}
+        # host's name nd then get that host's ssh cert. google's x509 path skips googleSSHTemplate
+        # nd ends up in th same place. acme is th only thing that needs x509, so these get none
+        noX509Template = pkgs.writeText "no-x509.tpl" ''
+          {{- fail "unauthorized: this provisioner doesnt sign x509 certificates" -}}
         '';
         # x5c puts .Type nd .Principals in th token, nd whoever holds a leaf writes th token. so
         # without this any leaf could mint a user cert 4 "ellie". a host gets th names on its leaf,
         # plus their first label cuz ssh'ing 2 a short name checks th cert 4 that (no san has it nd
-        # acme couldnt validate one). wildcards r skipped, th first label of *.t4t.net is "*"
+        # acme couldnt validate one). wildcards r skipped, th first label of *.sea.t4t.net is "*"
         x5cSSHTemplate = pkgs.writeText "x5c-ssh.tpl" ''
           {{- if ne .Type "host" -}}
           {{- fail "unauthorized: x5c only signs ssh host certificates" -}}
@@ -128,12 +129,17 @@ in
             "criticalOptions": {{ toJson .CriticalOptions }}
           }
         '';
-        # github's org ssh CA maps certs 2 users via the login@github.com extension,,
-        # keep the email -> login mapping explicit so nobody else on ellie.fm can claim rv32ima
+        # only me@ellie.fm, nd only once google says th address is verified. domains below admits all
+        # of ellie.fm nd step-ca never looks at email_verified, so this is th check that counts.
+        # th claim is a real json bool here. toJson so a missing one is "null" nd not a template error
+        # github's org ssh CA maps certs 2 users via th login@github.com extension
         googleSSHTemplate = pkgs.writeText "google-ssh.tpl" ''
+          {{- if or (ne .Token.email "me@ellie.fm") (ne (toJson .Token.email_verified) "true") -}}
+          {{- fail "unauthorized: google ssh certificates r only 4 a verified me@ellie.fm" -}}
+          {{- end -}}
           {{- $ext := dict -}}
           {{- range $k, $v := .Extensions }}{{ $_ := set $ext $k $v }}{{ end -}}
-          {{- if eq .Token.email "me@ellie.fm" }}{{ $_ := set $ext "login@github.com" "rv32ima" }}{{ end -}}
+          {{- $_ := set $ext "login@github.com" "rv32ima" -}}
           {
             "type": {{ toJson .Type }},
             "keyId": {{ toJson .KeyID }},
@@ -151,8 +157,9 @@ in
               name = "acme";
               forceCN = true;
               claims = {
-                maxTLSCertDuration = "8760h";
-                defaultTLSCertDuration = "8760h";
+                # security.acme renews w 30 days left, so this has 2 stay well above that
+                maxTLSCertDuration = "2160h";
+                defaultTLSCertDuration = "2160h";
               };
               termsOfService = "";
               website = "";
@@ -195,7 +202,7 @@ in
               };
               options = {
                 x509 = {
-                  templateFile = "${x5cX509Template}";
+                  templateFile = "${noX509Template}";
                 };
                 ssh = {
                   templateFile = "${x5cSSHTemplate}";
@@ -221,6 +228,9 @@ in
                 disableRenewal = true;
               };
               options = {
+                x509 = {
+                  templateFile = "${noX509Template}";
+                };
                 ssh = {
                   templateFile = "${googleSSHTemplate}";
                 };
@@ -231,14 +241,16 @@ in
           policy = {
             x509 = {
               allow = {
+                # hosts + th ca's own name, not *.t4t.net: th names right under t4t.net r cnames 2
+                # third parties. openbao is unimported, it'd need bao.t4t.net back here if it returns
                 dns = [
-                  "*.t4t.net"
+                  "ca.t4t.net"
                   "*.sea.t4t.net"
                   "*.tail09d5b.ts.net"
                   "*.sfo.t4t.net"
                 ];
               };
-              allowWildcardNames = true;
+              allowWildcardNames = false;
             };
           };
         };

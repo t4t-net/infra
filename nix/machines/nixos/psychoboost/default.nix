@@ -82,10 +82,6 @@
     networking.firewall.allowedTCPPorts = [ ];
     networking.firewall.logRefusedConnections = false;
 
-    nix.buildMachines = [
-      (self.lib.machineAsBuilder "peer2peer")
-    ];
-
     sops.secrets."services/nix/github-access-token" = {
       sopsFile = ./secrets/nix.yaml;
       # We want this world-readable, since it only provides read-only access to public

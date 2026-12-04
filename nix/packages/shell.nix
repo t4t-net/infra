@@ -6,6 +6,8 @@
   openbao,
   colmena,
   zoomies,
+  jq,
+  yq-go,
   ...
 }:
 mkShell {
@@ -17,5 +19,8 @@ mkShell {
     colmena
     # 4 `zoomies status`
     zoomies
+    # for scripts/check-sops-recipients.sh
+    jq
+    yq-go
   ];
 }

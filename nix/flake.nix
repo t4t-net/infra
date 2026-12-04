@@ -337,6 +337,21 @@
             };
 
             devShells.default = pkgs.rv32ima.shell;
+
+            # hydra only falls back 2 checks if a flake has no hydraJobs, so this one never runs there
+            # nd cant get in th way of a host's job
+            checks.sops-recipients =
+              pkgs.runCommand "check-sops-recipients"
+                {
+                  nativeBuildInputs = [
+                    pkgs.jq
+                    pkgs.yq-go
+                  ];
+                }
+                ''
+                  bash ${./scripts/check-sops-recipients.sh} ${../.}
+                  touch $out
+                '';
           };
       }
     );

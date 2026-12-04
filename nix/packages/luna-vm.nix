@@ -16,7 +16,6 @@ writers.writePython3Bin "luna-vm"
   ''
     import errno
     import fcntl
-    import glob
     import os
     import pty
     import re
@@ -178,15 +177,6 @@ writers.writePython3Bin "luna-vm"
             os.makedirs(os.path.join(meta_dir, "claude"), exist_ok=True)
             shutil.copyfile(claude_md, os.path.join(meta_dir, "claude", "CLAUDE.md"))
 
-        project_slug = workdir.replace("/", "-")
-        mem_dir = os.path.join(home, ".claude", "projects", project_slug, "memory")
-        if os.path.isdir(mem_dir):
-            dst_mem = os.path.join(meta_dir, "claude-memory")
-            os.makedirs(dst_mem, exist_ok=True)
-            for md in glob.glob(os.path.join(mem_dir, "*.md")):
-                if os.path.isfile(md):
-                    shutil.copyfile(md, os.path.join(dst_mem, os.path.basename(md)))
-
         gemini_md = os.path.join(home, ".gemini", "GEMINI.md")
         if os.path.isfile(gemini_md):
             os.makedirs(os.path.join(meta_dir, "gemini"), exist_ok=True)
@@ -226,9 +216,12 @@ writers.writePython3Bin "luna-vm"
         printf "\n" >> ~/.claude/CLAUDE.md
         cat /etc/luna-sandbox-context.md >> ~/.claude/CLAUDE.md
       fi
-      if [ -d /run/luna-meta/claude-memory ]; then
-        mkdir -p ~/.claude/projects/-workspace/memory
-        cp -f /run/luna-meta/claude-memory/*.md ~/.claude/projects/-workspace/memory/ 2>/dev/null || true
+      if [ -d /run/luna-memory ]; then
+        mkdir -p ~/.claude/projects/-workspace
+        if [ -d ~/.claude/projects/-workspace/memory ] && [ ! -L ~/.claude/projects/-workspace/memory ]; then
+          rm -rf ~/.claude/projects/-workspace/memory
+        fi
+        ln -sfn /run/luna-memory ~/.claude/projects/-workspace/memory
       fi
       : > ~/.gemini/GEMINI.md
       if [ -r /etc/luna-sandbox-context.md ]; then
@@ -351,6 +344,12 @@ writers.writePython3Bin "luna-vm"
 
             stage_meta(meta_dir, workdir)
 
+            home = os.path.expanduser("~")
+            project_slug = workdir.replace("/", "-")
+            memory_dir = os.path.join(home, ".claude", "projects", project_slug, "memory")
+            os.makedirs(memory_dir, exist_ok=True)
+            memory_dir = os.path.realpath(memory_dir)
+
             runner_script = os.path.join(runtime_dir, "run-vm")
             with open(MICROVM_RUN, "r", encoding="utf-8") as f:
                 runner_text = f.read()
@@ -358,6 +357,7 @@ writers.writePython3Bin "luna-vm"
                 runner_text.replace("/var/empty/luna-vm-persist.img", persist_img)
                 .replace("/var/empty/luna-vm-workspace", workdir)
                 .replace("/var/empty/luna-vm-meta", meta_dir)
+                .replace("/var/empty/luna-vm-memory", memory_dir)
                 .replace("virtio-serial,stdio", f"virtio-serial,logFilePath={runtime_dir}/console.log")
             )
             runner_text = re.sub(

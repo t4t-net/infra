@@ -61,6 +61,12 @@
           source = "/var/empty/luna-vm-meta";
           mountPoint = "/run/luna-meta";
         }
+        {
+          proto = "virtiofs";
+          tag = "lunamemory";
+          source = "/var/empty/luna-vm-memory";
+          mountPoint = "/run/luna-memory";
+        }
       ];
 
       writableStoreOverlay = "/nix/.rw-store";
@@ -148,6 +154,8 @@
 
       heres ur layout so u dont get lost:
       `/workspace` is the active host repo/directory (live edits on ellie's macbook). `/persist` is ur persistent 20G `ext4` volume (`persist.img` on host) that survives reboots. `/home/luna` is bind-mounted to `/persist/home/luna` so ur shell history, `~/.claude`, `~/.gemini/antigravity-cli`, and tool caches stick around. `/nix/.rw-store` is bind-mounted to `/persist/nix-rw-store` (`writableStoreOverlay` on `/nix/store`) so `nix develop` and `nix shell` caches survive reboots too!! `/run/luna-meta` is a read-only VirtioFS staging dir from the host (`authorized_keys`, `env`, staged configs/memories).
+
+      memories!! at th start of every session, check `/home/luna/.claude/projects/-workspace/memory/MEMORY.md` (a live read-write VirtioFS mount of th host's project memory dir via `/run/luna-memory`) for project memories — especially `commit-attribution-luna-only.md` and `luna-github-app.md`!!
 
       networking is `vmnet` user-mode NAT so u have normal internet, and host SSH connects over `virtio-vsock` port 2222. there r zero host SSH keys or push creds in here, so commit locally w `jj` in `/workspace` and ellie will push from macOS :3 oh and Rosetta 2 is enabled so `x86_64-linux` binaries work via `binfmt_misc` too!! have fun zoomies!!
     '';

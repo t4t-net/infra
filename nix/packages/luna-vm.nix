@@ -530,6 +530,10 @@ writers.writePython3Bin "luna-vm"
                         f.write(f"export {var}={shlex.quote(val)}\n")
                 if proxy_target:
                     f.write(f"export ANTHROPIC_BEDROCK_BASE_URL={shlex.quote(f'http://127.0.0.1:{guest_port}')}\n")
+                    if not os.environ.get("CLAUDE_CODE_USE_BEDROCK"):
+                        f.write("export CLAUDE_CODE_USE_BEDROCK=1\n")
+                    if not os.environ.get("CLAUDE_CODE_SKIP_BEDROCK_AUTH"):
+                        f.write("export CLAUDE_CODE_SKIP_BEDROCK_AUTH=1\n")
                 if not os.environ.get("OP_SERVICE_ACCOUNT_TOKEN"):
                     op_ref = os.environ.get("LUNA_VM_OP_REF", DEFAULT_OP_REF).strip()
                     if op_ref and op_ref.lower() not in ("none", "0", "false"):

@@ -214,10 +214,11 @@ let
         lib.mapAttrsToList (
           vname: lease:
           let
+            ifaceTag = vlanIface vlans.${vname};
             dnsName = if vname == peer.nativeVlan then hostName else "${hostName}-${vname}";
           in
-          (lib.optional (lease ? ipv4) "tag:${vname},${peer.mac},${lease.ipv4},${dnsName}")
-          ++ (lib.optional (lease ? ipv6) "tag:${vname},${peer.mac},[${lease.ipv6}]")
+          (lib.optional (lease ? ipv4) "tag:${ifaceTag},${peer.mac},${lease.ipv4},${dnsName}")
+          ++ (lib.optional (lease ? ipv6) "tag:${ifaceTag},${peer.mac},[${lease.ipv6}]")
         ) (peer.leases or { })
       )
     ) peers

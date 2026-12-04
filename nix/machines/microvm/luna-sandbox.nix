@@ -152,8 +152,7 @@
     systemd.network.networks."10-usernet" = {
       matchConfig.Type = "ether";
       networkConfig.DHCP = "yes";
-      # corporate macOS VPNs (utun) have smaller MTUs than vmnet's 1500, blackholing TLS handshakes
-      linkConfig.MTUBytes = 1280;
+      linkConfig.MTUBytes = 1200;
       dhcpV4Config.UseMTU = false;
     };
 

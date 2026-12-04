@@ -185,7 +185,9 @@ writeShellApplication {
     trap cleanup EXIT
 
     echo "luna-vm: booting microvm (workspace: $WORKDIR)..." >&2
-    "$RUNNER_SCRIPT" </dev/null >"$RUNTIME_DIR/vfkit.log" 2>&1 &
+    # Run from $RUNTIME_DIR so vfkit's control socket (luna-sandbox.sock) lands in the
+    # ephemeral runtime dir instead of polluting $WORKDIR (which breaks jj over VirtioFS).
+    (cd "$RUNTIME_DIR" && exec "$RUNNER_SCRIPT") </dev/null >"$RUNTIME_DIR/vfkit.log" 2>&1 &
     VM_PID=$!
 
     READY=0
@@ -226,14 +228,14 @@ writeShellApplication {
         mkdir -p ~/.claude/projects/-workspace/memory
         cp -f /run/luna-meta/claude-memory/*.md ~/.claude/projects/-workspace/memory/ 2>/dev/null || true
       fi
-      if [ -f /run/luna-meta/gemini/GEMINI.md ]; then
-        cp -f /run/luna-meta/gemini/GEMINI.md ~/.gemini/GEMINI.md
-      else
-        : > ~/.gemini/GEMINI.md
-      fi
+      : > ~/.gemini/GEMINI.md
+      # Prepend sandbox context so agy's global-rule truncation limit doesn't chop it off.
       if [ -r /etc/luna-sandbox-context.md ]; then
-        printf "\n" >> ~/.gemini/GEMINI.md
         cat /etc/luna-sandbox-context.md >> ~/.gemini/GEMINI.md
+        printf "\n" >> ~/.gemini/GEMINI.md
+      fi
+      if [ -f /run/luna-meta/gemini/GEMINI.md ]; then
+        cat /run/luna-meta/gemini/GEMINI.md >> ~/.gemini/GEMINI.md
       fi
       if [ -d /run/luna-meta/gemini-config ]; then
         mkdir -p ~/.gemini/config
@@ -252,13 +254,27 @@ writeShellApplication {
         cd /workspace && exec bash -l
       "
     else
-      REMOTE_ARGS=""
-      if [[ ''${#CLAUDE_ARGS[@]} -gt 0 ]]; then
-        printf -v REMOTE_ARGS '%q ' "''${CLAUDE_ARGS[@]}"
-      fi
       TARGET_BIN="claude"
       if [[ "$MODE" == "agy" ]]; then
         TARGET_BIN="agy"
+        # agy's built-in Linux namespace sandbox (sbox) assumes FHS and dies on NixOS with
+        # `sbox: exec /proc/self/exe: no such file or directory`; the microVM is already the sandbox.
+        HAS_SETTINGS=0
+        if [[ ''${#CLAUDE_ARGS[@]} -gt 0 ]]; then
+          for arg in "''${CLAUDE_ARGS[@]}"; do
+            if [[ "$arg" == "--settings" || "$arg" == --settings=* ]]; then
+              HAS_SETTINGS=1
+              break
+            fi
+          done
+        fi
+        if [[ "$HAS_SETTINGS" -eq 0 ]]; then
+          CLAUDE_ARGS=(--settings '{"enableTerminalSandbox": false}' "''${CLAUDE_ARGS[@]}")
+        fi
+      fi
+      REMOTE_ARGS=""
+      if [[ ''${#CLAUDE_ARGS[@]} -gt 0 ]]; then
+        printf -v REMOTE_ARGS '%q ' "''${CLAUDE_ARGS[@]}"
       fi
       ssh -t "''${SSH_OPTS[@]}" luna@localhost "
         $SYNC_CMD

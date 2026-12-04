@@ -35,6 +35,7 @@ writers.writePython3Bin "luna-vm"
     SSH = "${openssh}/bin/ssh"
     SSH_KEYGEN = "${openssh}/bin/ssh-keygen"
     SOCAT = "${socat}/bin/socat"
+    DEFAULT_OP_REF = "op://Employee/luna-sandbox-sa/credential"
     MICROVM_RUN = "${runner}/bin/microvm-run"
 
     USAGE = """\
@@ -335,12 +336,17 @@ writers.writePython3Bin "luna-vm"
                     val = os.environ.get(var, "")
                     if val:
                         f.write(f"export {var}={shlex.quote(val)}\n")
-                if not os.environ.get("OP_SERVICE_ACCOUNT_TOKEN") and os.environ.get("LUNA_VM_OP_REF"):
-                    op_val = subprocess.check_output(
-                        ["op", "read", os.environ["LUNA_VM_OP_REF"]], text=True
-                    ).strip()
-                    if op_val:
-                        f.write(f"export OP_SERVICE_ACCOUNT_TOKEN={shlex.quote(op_val)}\n")
+                if not os.environ.get("OP_SERVICE_ACCOUNT_TOKEN"):
+                    op_ref = os.environ.get("LUNA_VM_OP_REF", DEFAULT_OP_REF)
+                    if op_ref:
+                        try:
+                            op_val = subprocess.check_output(
+                                ["op", "read", op_ref], text=True, stderr=subprocess.PIPE
+                            ).strip()
+                            if op_val:
+                                f.write(f"export OP_SERVICE_ACCOUNT_TOKEN={shlex.quote(op_val)}\n")
+                        except (FileNotFoundError, subprocess.CalledProcessError) as exc:
+                            print(f"luna-vm: warning: could not read {op_ref} via op: {exc}", file=sys.stderr)
             os.chmod(env_path, 0o600)
 
             stage_meta(meta_dir, workdir)

@@ -1,14 +1,41 @@
 {
   pkgs,
   config,
+  lib,
   inputs,
   ...
 }:
+let
+  lunaVmCfg = config.rv32ima.lunaVm;
+in
 {
-  home-manager.users."${config.system.primaryUser}" =
-    { config, lib, ... }:
-    let
-      lunaVm = pkgs.rv32ima.luna-vm;
+  options.rv32ima.lunaVm = {
+    opRef = lib.mkOption {
+      type = lib.types.str;
+      default = "op://Employee/luna-sandbox-sa/credential";
+      description = "1Password secret reference for OP_SERVICE_ACCOUNT_TOKEN inside luna-sandbox (empty to disable).";
+    };
+    bedrockProxyTarget = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      description = "Optional host:port of a local HTTP->mTLS Bedrock proxy to reverse-tunnel into luna-sandbox.";
+    };
+    bedrockProxyHost = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      description = "Optional Host header value to rewrite onto requests sent to bedrockProxyTarget.";
+    };
+  };
+
+  config = {
+    home-manager.users."${config.system.primaryUser}" =
+      { config, lib, ... }:
+      let
+        lunaVm = pkgs.rv32ima.luna-vm.override {
+          defaultOpRef = lunaVmCfg.opRef;
+          defaultBedrockProxyTarget = lunaVmCfg.bedrockProxyTarget;
+          defaultBedrockProxyHost = lunaVmCfg.bedrockProxyHost;
+        };
       voiceHooks = pkgs.rv32ima.luna-voice-hooks;
       # th hook events this module owns in ~/.claude/settings.json!! other events nd keys r left alone
       managedHooks = {
@@ -92,4 +119,5 @@
         run ${pkgs.bash}/bin/bash -c 'printf "%s\n" "$1" > "$2"' _ "$merged" "$settings"
       '';
     };
+  };
 }

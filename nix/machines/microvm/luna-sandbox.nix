@@ -166,6 +166,7 @@
       jujutsu
       neovim
       ripgrep
+      rv32ima.luna-gh
       rv32ima.luna-voice-hooks
       socat
       sqlite

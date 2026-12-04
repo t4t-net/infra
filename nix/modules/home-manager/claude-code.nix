@@ -2,12 +2,14 @@
   pkgs,
   config,
   inputs,
+  self,
   ...
 }:
 {
   home-manager.users."${config.system.primaryUser}" =
     { config, lib, ... }:
     let
+      lunaVm = self.packages.${pkgs.stdenv.hostPlatform.system}.luna-vm;
       voiceHooks = pkgs.rv32ima.luna-voice-hooks;
       # th hook events this module owns in ~/.claude/settings.json!! other events nd keys r left alone
       managedHooks = {
@@ -39,8 +41,13 @@
     {
       home.packages = [
         (pkgs.rv32ima.claude-code-sandboxed.override { inherit (pkgs.unstable) claude-code; })
+        # google's antigravity tui agent (binary is `agy`),, only in unstable so far
+        pkgs.unstable.antigravity-cli
         # luna's own github identity (th luna-t4t app), so her PRs need ellie's approval
         pkgs.rv32ima.luna-gh
+        lunaVm
+        (pkgs.writeShellScriptBin "claude-vm" ''exec ${lunaVm}/bin/luna-vm "$@"'')
+        (pkgs.writeShellScriptBin "agy-vm" ''exec ${lunaVm}/bin/luna-vm --agy "$@"'')
         # claude code on halogen (svc:llm on experimental-skin) instead of anthropic. th key is ellie's own
         # (ellie-api-key in experimental-skin's sops), so halogen gives it a prompt cache separate from iris's
         (pkgs.writeShellApplication {

@@ -67,7 +67,9 @@ in
         lunaVm
         (pkgs.writeShellScriptBin "claude-vm" ''exec ${lunaVm}/bin/luna-vm "$@"'')
         (pkgs.writeShellScriptBin "agy-vm" ''exec ${lunaVm}/bin/luna-vm --agy --dangerously-skip-permissions "$@"'')
-        (pkgs.writeShellScriptBin "codex-vm" ''exec ${lunaVm}/bin/luna-vm --codex "$@"'')
+        # in here th vm is th execution boundary
+        (pkgs.writeShellScriptBin "codex-vm" ''exec ${lunaVm}/bin/luna-vm --codex -c approval_policy='"never"' -c sandbox_mode='"danger-full-access"' "$@"'')
+        (pkgs.writeShellScriptBin "pi-vm" ''exec ${lunaVm}/bin/luna-vm --pi "$@"'')
         # claude code on halogen (svc:llm on experimental-skin) instead of anthropic. th key is ellie's own
         # (ellie-api-key in experimental-skin's sops), so halogen gives it a prompt cache separate from iris's
         (pkgs.writeShellApplication {

@@ -233,6 +233,12 @@
       networkConfig.DHCP = "yes";
     };
 
+    environment.etc."pi".source = "/run/luna-meta/pi-managed";
+
+    # stable path 4 nix-packaged pi-subagents so ~/.pi/agent/settings.json doesnt hardcode store hashes
+    environment.etc."luna-sandbox/pi-packages/pi-subagents".source =
+      "${pkgs.rv32ima.pi-subagents}/lib/node_modules/pi-subagents";
+
     # rex's codex SessionStart hook (loads which rex terminal codex runs in). luna-vm's sync merges it
     # into ~/.codex/hooks.json. plain `rex` here goes 2 REX_SERVER, nd exits quietly wen rex isnt forwarded
     environment.etc."luna-sandbox/codex-hooks.json".text = builtins.toJSON {
@@ -260,7 +266,7 @@
       the host dirs shared live with her macbook are `/workspace` (the primary repo/dir ellie launched `luna-vm` in) plus any extra folders she passed at boot with `--share <dir>[:dest][:ro]` (alias `--add-dir`), so still be normal-careful with repo files in all shared folders and keep commits clean with `jj`!!
 
       heres ur layout so u dont get lost:
-      `/workspace` is the active host repo/directory (live edits on ellie's macbook). extra shared host folders live under `/workspaces/<name>` by default (or a custom `<dest>` path, optionally mounted `:ro` read-only at the kernel VirtioFS layer), with their manifest at `/run/luna-meta/extra-shares.json` — if any are mounted this boot they're listed right below this section and already passed to claude/codex/agy via `--add-dir`. shares are attached by `vfkit` at boot (not hot-pluggable via `--attach`), so if u ever need another repo from ellie's mac, ask her to relaunch with `--share <dir>`!! `/persist` is ur persistent 20G `ext4` volume (`persist.img` on host) that survives reboots. `/home/luna` is bind-mounted to `/persist/home/luna` so ur shell history, `~/.claude`, `~/.gemini/antigravity-cli`, and tool caches stick around. `/nix/.rw-store` is bind-mounted to `/persist/nix-rw-store` (`writableStoreOverlay` on `/nix/store`) so `nix develop` and `nix shell` caches survive reboots too!! `/run/luna-meta` is a read-only VirtioFS staging dir from the host (`authorized_keys`, `env`, `extra-shares.json`, staged configs/memories).
+      `/workspace` is the active host repo/directory (live edits on ellie's macbook). extra shared host folders live under `/workspaces/<name>` by default (or a custom `<dest>` path, optionally mounted `:ro` read-only at the kernel VirtioFS layer), with their manifest at `/run/luna-meta/extra-shares.json` — if any are mounted this boot they're listed right below this section and already passed to claude/codex/agy via `--add-dir`. shares are attached by `vfkit` at boot (not hot-pluggable via `--attach`), so if u ever need another repo from ellie's mac, ask her to relaunch with `--share <dir>`!! `/persist` is ur persistent 20G `ext4` volume (`persist.img` on host) that survives reboots. `/home/luna` is bind-mounted to `/persist/home/luna` so ur shell history, `~/.claude`, `~/.gemini/antigravity-cli`, `~/.pi/agent`, and tool caches stick around. `/nix/.rw-store` is bind-mounted to `/persist/nix-rw-store` (`writableStoreOverlay` on `/nix/store`) so `nix develop` and `nix shell` caches survive reboots too!! `/run/luna-meta` is a read-only VirtioFS staging dir from the host (`authorized_keys`, `env`, `extra-shares.json`, staged configs/memories).
 
       memories!! at th start of every session, check `/home/luna/.claude/projects/-workspace/memory/MEMORY.md` (a live read-write VirtioFS mount of th host's project memory dir via `/run/luna-memory`) for project memories — especially `commit-attribution-luna-only.md` and `luna-github-app.md`!!
 
@@ -289,6 +295,7 @@
       unstable.antigravity-cli
       unstable.claude-code
       unstable.codex
+      unstable.pi-coding-agent
       inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.default
       wget
     ];

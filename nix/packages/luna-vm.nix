@@ -50,6 +50,7 @@ writers.writePython3Bin "luna-vm"
       --shell                    Drop into an interactive bash shell instead of claude
       --agy                      Launch antigravity-cli (agy) instead of claude
       --codex                    Launch codex instead of claude
+      --pi                       Launch pi (pi.dev) instead of claude
       --attach                   Attach an interactive shell (or -- cmd...) to a running luna-vm
       --workspace <dir>          Share <dir> as /workspace (default: jj/git root or $PWD)
       --share <dir>[:dest][:ro]  Share an extra folder at /workspaces/<name> or <dest>
@@ -107,6 +108,9 @@ writers.writePython3Bin "luna-vm"
                 i += 1
             elif arg == "--codex":
                 mode = "codex"
+                i += 1
+            elif arg == "--pi":
+                mode = "pi"
                 i += 1
             elif arg == "--attach":
                 mode = "attach"
@@ -450,6 +454,41 @@ writers.writePython3Bin "luna-vm"
       # only caps project AGENTS.md files, so th whole thing loads (codex just warns abt th size)
       mkdir -p ~/.codex
       cp -f ~/.claude/CLAUDE.md ~/.codex/AGENTS.md
+      # same brain 4 pi: ~/.pi/agent/AGENTS.md is its global context file; also link staged
+      # managed extensions from /etc/pi/pi-extensions without clobbering user-owned entries
+      mkdir -p ~/.pi/agent/extensions
+      cp -f ~/.claude/CLAUDE.md ~/.pi/agent/AGENTS.md
+        src="/etc/pi/pi-extensions/$ext"
+        dest="$HOME/.pi/agent/extensions/$ext"
+        if [ -d "$src" ]; then
+          if [ -L "$dest" ]; then
+            target=$(readlink "$dest" || true)
+            case "$target" in
+              /etc/pi/*|/run/luna-meta/pi-managed/*) ln -sfn "$src" "$dest" ;;
+            esac
+          elif [ ! -e "$dest" ]; then
+            ln -s "$src" "$dest"
+          fi
+        elif [ -L "$dest" ]; then
+          target=$(readlink "$dest" || true)
+          case "$target" in
+            /etc/pi/*|/run/luna-meta/pi-managed/*) rm -f "$dest" ;;
+          esac
+        fi
+      done
+      pi_subagents=/etc/luna-sandbox/pi-packages/pi-subagents
+      if [ -d "$pi_subagents" ]; then
+        pi_settings="$HOME/.pi/agent/settings.json"
+        existing=$(cat "$pi_settings" 2>/dev/null || echo "{}")
+        if printf '%s\n' "$existing" | jq -e --arg pkg "$pi_subagents" '
+          type == "object" and
+          ((.packages // []) | map(if type == "object" then .source else . end) | index($pkg) == null)
+        ' >/dev/null 2>&1; then
+          printf '%s\n' "$existing" | jq --arg pkg "$pi_subagents" \
+            '.packages = ((.packages // []) + [$pkg])' > "$pi_settings.tmp" &&
+            mv -f "$pi_settings.tmp" "$pi_settings"
+        fi
+      fi
       # memories live outside codex's workspace-write sandbox, so make th memory mount a writable root.
       # top-level dotted key, so it gets prepended (b4 any [table]); only once, so codex's own edits stay
       # rex's codex SessionStart hook: merged in (not overwritten) so other hooks in th file stay
@@ -775,12 +814,12 @@ writers.writePython3Bin "luna-vm"
             if mode == "shell":
                 remote_cmd = f"{SYNC_CMD}\ncd /workspace && exec bash -l"
             else:
-                target_bin = {"agy": "agy", "codex": "codex"}.get(mode, "claude")
+                target_bin = {"agy": "agy", "codex": "codex", "pi": "pi"}.get(mode, "claude")
                 if mode == "agy":
                     has_settings = any(a == "--settings" or a.startswith("--settings=") for a in claude_args)
                     if not has_settings:
                         claude_args = ["--settings", '{"enableTerminalSandbox": false}', *claude_args]
-                if extra_shares:
+                if extra_shares and mode != "pi":
                     add_dir_args = [f"--add-dir={s['mountPoint']}" for s in extra_shares]
                     claude_args = [*add_dir_args, *claude_args]
                 remote_args = " ".join(shlex.quote(a) for a in claude_args)

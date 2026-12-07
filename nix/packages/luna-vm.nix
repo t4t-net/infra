@@ -229,6 +229,17 @@ writers.writePython3Bin "luna-vm"
       cp -f ~/.claude/CLAUDE.md ~/.codex/AGENTS.md
       # memories live outside codex's workspace-write sandbox, so make th memory mount a writable root.
       # top-level dotted key, so it gets prepended (b4 any [table]); only once, so codex's own edits stay
+      # rex's codex SessionStart hook: merged in (not overwritten) so other hooks in th file stay
+      want=/etc/luna-sandbox/codex-hooks.json
+      if [ -r "$want" ] && ! grep -qs "rex __internal session-start" ~/.codex/hooks.json; then
+        if [ -s ~/.codex/hooks.json ]; then
+          jq -s '.[0] | .hooks.SessionStart = ((.hooks.SessionStart // []) + $want[0].hooks.SessionStart)' \
+            --slurpfile want "$want" ~/.codex/hooks.json > ~/.codex/hooks.json.new &&
+            mv -f ~/.codex/hooks.json.new ~/.codex/hooks.json
+        else
+          cp -f "$want" ~/.codex/hooks.json
+        fi
+      fi
       if [ -d /run/luna-memory ] && ! grep -qs luna-memory ~/.codex/config.toml; then
         {
           printf "%s\n" "# luna-vm: let codex save memories" \

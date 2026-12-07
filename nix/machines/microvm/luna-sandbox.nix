@@ -161,6 +161,23 @@
       networkConfig.DHCP = "yes";
     };
 
+    # rex's codex SessionStart hook (loads which rex terminal codex runs in). luna-vm's sync merges it
+    # into ~/.codex/hooks.json. plain `rex` here goes 2 REX_SERVER, nd exits quietly wen rex isnt forwarded
+    environment.etc."luna-sandbox/codex-hooks.json".text = builtins.toJSON {
+      hooks.SessionStart = [
+        {
+          hooks = [
+            {
+              type = "command";
+              command = "/bin/sh -c 'rex __internal session-start --agent codex 2>/dev/null || true'";
+              timeout = 5;
+              statusMessage = "Loading Rex terminal context";
+            }
+          ];
+        }
+      ];
+    };
+
     environment.etc."luna-sandbox-context.md".text = ''
       # my microvm terrarium (`luna-sandbox`) :3
 

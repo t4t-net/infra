@@ -38,6 +38,8 @@ writers.writePython3Bin "luna-vm"
     DEFAULT_OP_REF = "${defaultOpRef}"
     MICROVM_RUN = "${runner}/bin/microvm-run"
 
+    # guest end of th forwarded rex socket (dir made 0700 luna by tmpfiles in luna-sandbox.nix)
+    REX_GUEST_SOCK = "/run/luna-rex/server.sock"
     USAGE = """\
     Usage: luna-vm [options] [-- claude-args...]
 
@@ -406,6 +408,17 @@ writers.writePython3Bin "luna-vm"
             shutil.copyfile(f"{ssh_key}.pub", os.path.join(meta_dir, "authorized_keys"))
             os.chmod(os.path.join(meta_dir, "authorized_keys"), 0o644)
 
+            # ellie's rex server, so i can drive terminals on th mac. forwarded as a unix socket, not tcp:
+            # th guest end is a 0600 socket in a 0700 luna dir, so only luna (nd root) can reach it,
+            # instead of th unauthenticated 127.0.0.1:3940 proxy tht anything on localhost could dial
+            rex_host_sock = os.environ.get(
+                "LUNA_VM_REX_SOCKET", os.path.expanduser("~/Library/Application Support/rex/server.sock")
+            ).strip()
+            rex_forward = bool(rex_host_sock) and os.path.exists(rex_host_sock)
+            if rex_forward:
+                ssh_forward_opts += ["-R", f"{REX_GUEST_SOCK}:{rex_host_sock}"]
+            elif rex_host_sock:
+                print(f"luna-vm: warning: no rex server socket at {rex_host_sock}, not forwarding rex", file=sys.stderr)
             env_path = os.path.join(meta_dir, "env")
             with open(env_path, "w", encoding="utf-8") as f:
                 for var in ("ANTHROPIC_API_KEY", "OP_SERVICE_ACCOUNT_TOKEN"):
@@ -423,6 +436,12 @@ writers.writePython3Bin "luna-vm"
                                 f.write(f"export OP_SERVICE_ACCOUNT_TOKEN={shlex.quote(op_val)}\n")
                         except (FileNotFoundError, subprocess.CalledProcessError) as exc:
                             print(f"luna-vm: warning: could not read {op_ref} via op: {exc}", file=sys.stderr)
+                if rex_forward:
+                    # REX_SERVER (an explicit path) also means th guest rex never autostarts a server of its own.
+                    # th rex server sees ellie's ssh as th peer, so pass th mac block luna-vm runs in 4 -s
+                    f.write(f"export REX_SERVER={shlex.quote(REX_GUEST_SOCK)}\n")
+                    if os.environ.get("REX_BLOCK"):
+                        f.write(f"export REX_BLOCK={shlex.quote(os.environ['REX_BLOCK'])}\n")
             os.chmod(env_path, 0o600)
 
             stage_meta(meta_dir, workdir)

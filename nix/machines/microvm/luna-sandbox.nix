@@ -100,6 +100,8 @@
     systemd.tmpfiles.rules = [
       "d /persist/home/luna 0755 luna users -"
       "d /persist/nix-rw-store 0755 root root -"
+      # guest end of th forwarded rex socket. 0700 luna so nothing else in th vm can drive ellie's terminals
+      "d /run/luna-rex 0700 luna users -"
       "L+ /bin/bash - - - - ${pkgs.bashInteractive}/bin/bash"
     ];
 
@@ -130,6 +132,11 @@
         KbdInteractiveAuthentication = false;
         PermitRootLogin = "no";
         StrictModes = false;
+        # all vsock-ssh-proxy connections arrive from 127.0.0.1
+        PerSourcePenalties = "no";
+        # luna-vm reverse-forwards ellie's rex socket 2 /run/luna-rex/server.sock. -R binds on this end,
+        # so its sshd tht has 2 replace a stale socket left by a previous connection
+        StreamLocalBindUnlink = "yes";
       };
     };
 
@@ -168,7 +175,7 @@
 
       memories!! at th start of every session, check `/home/luna/.claude/projects/-workspace/memory/MEMORY.md` (a live read-write VirtioFS mount of th host's project memory dir via `/run/luna-memory`) for project memories — especially `commit-attribution-luna-only.md` and `luna-github-app.md`!!
 
-      networking is `vmnet` user-mode NAT so u have normal internet, and host SSH connects over `virtio-vsock` port 2222. there r zero host SSH keys or push creds in here, so commit locally w `jj` in `/workspace` and ellie will push from macOS :3 oh and Rosetta 2 is enabled so `x86_64-linux` binaries work via `binfmt_misc` too!! have fun zoomies!!
+      networking is `vmnet` user-mode NAT so u have normal internet. rex!! luna-vm forwards ellie's mac rex server in as a unix socket at `/run/luna-rex/server.sock` nd sets `REX_SERVER` 2 it, so plain `rex` drives terminals on her mac (no tcp proxy, no `-S 127.0.0.1:3940` in here). th server sees ellie's ssh as th peer, not my block, so name targets explicitly: `$REX_BLOCK` is th mac block luna-vm runs in, so `-s "$REX_BLOCK"` 4 commands tht take a session. if `REX_SERVER` is unset, rex wasnt running wen ellie launched me nd theres no rex this boot. host SSH connects over `virtio-vsock` port 2222. there r zero host SSH keys or push creds in here, so commit locally w `jj` in `/workspace` and ellie will push from macOS :3 oh and Rosetta 2 is enabled so `x86_64-linux` binaries work via `binfmt_misc` too!! have fun zoomies!!
     '';
 
     environment.systemPackages = with pkgs; [
@@ -192,6 +199,8 @@
       tmux
       unstable.antigravity-cli
       unstable.claude-code
+      unstable.codex
+      inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.default
       wget
     ];
   };

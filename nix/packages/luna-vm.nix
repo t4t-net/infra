@@ -225,6 +225,16 @@ writers.writePython3Bin "luna-vm"
       # only caps project AGENTS.md files, so th whole thing loads (codex just warns abt th size)
       mkdir -p ~/.codex
       cp -f ~/.claude/CLAUDE.md ~/.codex/AGENTS.md
+      # memories live outside codex's workspace-write sandbox, so make th memory mount a writable root.
+      # top-level dotted key, so it gets prepended (b4 any [table]); only once, so codex's own edits stay
+      if [ -d /run/luna-memory ] && ! grep -qs luna-memory ~/.codex/config.toml; then
+        {
+          printf "%s\n" "# luna-vm: let codex save memories" \
+            "sandbox_workspace_write.writable_roots = [\"/run/luna-memory\"]" ""
+          cat ~/.codex/config.toml 2>/dev/null || true
+        } > ~/.codex/config.toml.new
+        mv -f ~/.codex/config.toml.new ~/.codex/config.toml
+      fi
       if [ -d /run/luna-memory ]; then
         mkdir -p ~/.claude/projects/-workspace
         if [ -d ~/.claude/projects/-workspace/memory ] && [ ! -L ~/.claude/projects/-workspace/memory ]; then

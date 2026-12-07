@@ -325,6 +325,60 @@ writers.writePython3Bin "luna-vm"
         return os.waitstatus_to_exitcode(status)
 
 
+    def detect_vcs_identity(cwd):
+        """Ask host jj (falling back to git) for user.name and user.email in cwd."""
+        for cmd_name, cmd_email in (
+            (["jj", "config", "get", "user.name"], ["jj", "config", "get", "user.email"]),
+            (["git", "config", "--get", "user.name"], ["git", "config", "--get", "user.email"]),
+        ):
+            try:
+                name = subprocess.check_output(
+                    cmd_name, cwd=cwd, stderr=subprocess.DEVNULL, text=True
+                ).strip()
+                email = subprocess.check_output(
+                    cmd_email, cwd=cwd, stderr=subprocess.DEVNULL, text=True
+                ).strip()
+                if name and email:
+                    return name, email
+            except (FileNotFoundError, subprocess.CalledProcessError):
+                continue
+        return None, None
+
+
+    def stage_vcs_config(meta_dir, workdir, extra_shares):
+        home = os.path.expanduser("~")
+        primary_name, primary_email = detect_vcs_identity(workdir)
+        if not (primary_name and primary_email):
+            primary_name, primary_email = detect_vcs_identity(home)
+        if not (primary_name and primary_email):
+            primary_name, primary_email = "luna", "362112044+luna-t4t[bot]@users.noreply.github.com"
+
+        with open(os.path.join(meta_dir, "gitconfig"), "w", encoding="utf-8") as f:
+            f.write("[user]\n")
+            f.write(f"\tname = {primary_name}\n")
+            f.write(f"\temail = {primary_email}\n")
+
+        jj_lines = [
+            "[user]",
+            f"name = {json.dumps(primary_name)}",
+            f"email = {json.dumps(primary_email)}",
+        ]
+        for share in extra_shares:
+            s_name, s_email = detect_vcs_identity(share["hostPath"])
+            if s_name and s_email and (s_name, s_email) != (primary_name, primary_email):
+                jj_lines.extend([
+                    "",
+                    "[[--scope]]",
+                    f"--when.repositories = [{json.dumps(share['mountPoint'])}]",
+                    "[--scope.user]",
+                    f"name = {json.dumps(s_name)}",
+                    f"email = {json.dumps(s_email)}",
+                ])
+        jj_lines.append("")
+        with open(os.path.join(meta_dir, "jj-config.toml"), "w", encoding="utf-8") as f:
+            f.write("\n".join(jj_lines))
+
+
     def stage_meta(meta_dir, workdir, extra_shares):
         home = os.path.expanduser("~")
         claude_md = os.path.join(home, ".claude", "CLAUDE.md")
@@ -372,6 +426,8 @@ writers.writePython3Bin "luna-vm"
             ]
             with open(os.path.join(meta_dir, "extra-shares-context.md"), "w", encoding="utf-8") as f:
                 f.write("\n".join(lines))
+
+        stage_vcs_config(meta_dir, workdir, extra_shares)
 
 
     SYNC_CMD = r"""

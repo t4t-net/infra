@@ -99,6 +99,10 @@
 
     systemd.tmpfiles.rules = [
       "d /persist/home/luna 0755 luna users -"
+      "d /persist/home/luna/.config 0755 luna users -"
+      "d /persist/home/luna/.config/jj 0755 luna users -"
+      "d /persist/home/luna/.config/jj/conf.d 0755 luna users -"
+      "L+ /persist/home/luna/.config/jj/conf.d/10-luna-vm.toml - - - - /run/luna-meta/jj-config.toml"
       "d /persist/nix-rw-store 0755 root root -"
       # guest end of th forwarded rex socket. 0700 luna so nothing else in th vm can drive ellie's terminals
       "d /run/luna-rex 0700 luna users -"
@@ -123,6 +127,30 @@
     };
 
     security.sudo.wheelNeedsPassword = false;
+
+    # no ssh keys or port 22 egress in here, so rewrite github ssh urls 2 https nd auth thru gh.
+    # jj 0.41+ shells out 2 git 4 fetch/push, so this covers both git nd jj
+    programs.git = {
+      enable = true;
+      config = {
+        url."https://github.com/".insteadOf = [
+          "git@github.com:"
+          "ssh://git@github.com/"
+          "ssh://git@github.com:22/"
+          "git@github-personal:"
+          "ssh://git@github-personal/"
+        ];
+        credential."https://github.com".helper = [
+          ""
+          "!/run/current-system/sw/bin/gh auth git-credential"
+        ];
+        credential."https://gist.github.com".helper = [
+          ""
+          "!/run/current-system/sw/bin/gh auth git-credential"
+        ];
+        include.path = "/run/luna-meta/gitconfig";
+      };
+    };
 
     services.openssh = {
       enable = true;
@@ -236,7 +264,7 @@
 
       memories!! at th start of every session, check `/home/luna/.claude/projects/-workspace/memory/MEMORY.md` (a live read-write VirtioFS mount of th host's project memory dir via `/run/luna-memory`) for project memories — especially `commit-attribution-luna-only.md` and `luna-github-app.md`!!
 
-      networking is `vmnet` user-mode NAT so u have normal internet. rex!! luna-vm forwards ellie's mac rex server in as a unix socket at `/run/luna-rex/server.sock` nd sets `REX_SERVER` 2 it, so plain `rex` drives terminals on her mac (no tcp proxy, no `-S 127.0.0.1:3940` in here). th server sees ellie's ssh as th peer, not my block, so name targets explicitly: `$REX_BLOCK` is th mac block luna-vm runs in, so `-s "$REX_BLOCK"` 4 commands tht take a session. if `REX_SERVER` is unset, rex wasnt running wen ellie launched me nd theres no rex this boot. host SSH connects over `virtio-vsock` port 2222. there r zero host SSH keys or push creds in here, so commit locally w `jj` in `/workspace` (or any rw shared repo under `/workspaces/`) and ellie will push from macOS :3 oh and Rosetta 2 is enabled so `x86_64-linux` binaries work via `binfmt_misc` too!! have fun zoomies!!
+      networking is `vmnet` user-mode NAT so u have normal internet. rex!! luna-vm forwards ellie's mac rex server in as a unix socket at `/run/luna-rex/server.sock` nd sets `REX_SERVER` 2 it, so plain `rex` drives terminals on her mac (no tcp proxy, no `-S 127.0.0.1:3940` in here). th server sees ellie's ssh as th peer, not my block, so name targets explicitly: `$REX_BLOCK` is th mac block luna-vm runs in, so `-s "$REX_BLOCK"` 4 commands tht take a session. if `REX_SERVER` is unset, rex wasnt running wen ellie launched me nd theres no rex this boot. host SSH connects over `virtio-vsock` port 2222. there r zero host SSH keys in here; `/etc/gitconfig` rewrites GitHub SSH URLs 2 HTTPS nd gets creds from `gh` so `jj git fetch` works out of th box, nd `jj`/`git` author identity is staged from ellie's mac per shared repo into `/run/luna-meta/jj-config.toml` + `/run/luna-meta/gitconfig` :3 oh and Rosetta 2 is enabled so `x86_64-linux` binaries work via `binfmt_misc` too!! have fun zoomies!!
     '';
 
     environment.systemPackages = with pkgs; [

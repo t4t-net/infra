@@ -47,18 +47,53 @@ writers.writePython3Bin "luna-vm"
     mount the active repo/directory at /workspace inside the VM.
 
     Options:
-      --shell             Drop into an interactive bash shell instead of claude
-      --agy               Launch antigravity-cli (agy) instead of claude
-      --codex             Launch codex instead of claude
-      --attach            Attach an interactive shell (or -- cmd...) to a running luna-vm
-      --workspace <dir>   Share <dir> as /workspace (default: jj/git root or $PWD)
-      --size <size>       Initial size for persist.img if creating it (default: 20G)
-      -h, --help          Show this help"""
+      --shell                    Drop into an interactive bash shell instead of claude
+      --agy                      Launch antigravity-cli (agy) instead of claude
+      --codex                    Launch codex instead of claude
+      --attach                   Attach an interactive shell (or -- cmd...) to a running luna-vm
+      --workspace <dir>          Share <dir> as /workspace (default: jj/git root or $PWD)
+      --share <dir>[:dest][:ro]  Share an extra folder at /workspaces/<name> or <dest>
+                                 (repeatable; alias: --add-dir)
+      --size <size>              Initial size for persist.img if creating it (default: 20G)
+      -h, --help                 Show this help"""
+
+    RESERVED_MOUNT_EXACT = {
+        "/",
+        "/workspace",
+        "/workspaces",
+        "/persist",
+        "/nix",
+        "/run",
+        "/etc",
+        "/proc",
+        "/sys",
+        "/dev",
+        "/home",
+        "/home/luna",
+        "/bin",
+        "/usr",
+        "/lib",
+        "/var",
+        "/root",
+    }
+    RESERVED_MOUNT_PREFIXES = (
+        "/workspace/",
+        "/persist/",
+        "/nix/",
+        "/run/luna-meta",
+        "/run/luna-memory",
+        "/run/luna-rex",
+        "/run/rosetta",
+        "/proc/",
+        "/sys/",
+        "/dev/",
+    )
 
 
     def parse_args(argv):
         mode = "claude"
         workdir = ""
+        share_specs = []
         persist_size = "20G"
         extra_args = []
         i = 0
@@ -81,11 +116,28 @@ writers.writePython3Bin "luna-vm"
                     sys.exit("luna-vm: --workspace requires an argument")
                 workdir = argv[i + 1]
                 i += 2
+            elif arg.startswith("--workspace="):
+                workdir = arg.split("=", 1)[1]
+                i += 1
+            elif arg in ("--share", "--add-dir"):
+                if i + 1 >= len(argv):
+                    sys.exit(f"luna-vm: {arg} requires an argument")
+                share_specs.append(argv[i + 1])
+                i += 2
+            elif arg.startswith("--share="):
+                share_specs.append(arg.split("=", 1)[1])
+                i += 1
+            elif arg.startswith("--add-dir="):
+                share_specs.append(arg.split("=", 1)[1])
+                i += 1
             elif arg == "--size":
                 if i + 1 >= len(argv):
                     sys.exit("luna-vm: --size requires an argument")
                 persist_size = argv[i + 1]
                 i += 2
+            elif arg.startswith("--size="):
+                persist_size = arg.split("=", 1)[1]
+                i += 1
             elif arg in ("-h", "--help"):
                 print(USAGE)
                 sys.exit(0)
@@ -95,7 +147,7 @@ writers.writePython3Bin "luna-vm"
             else:
                 extra_args.append(arg)
                 i += 1
-        return mode, workdir, persist_size, extra_args
+        return mode, workdir, share_specs, persist_size, extra_args
 
 
     def parse_size(spec):
@@ -120,7 +172,99 @@ writers.writePython3Bin "luna-vm"
                     pass
             if not workdir:
                 workdir = os.getcwd()
-        return os.path.realpath(workdir)
+        resolved = os.path.realpath(os.path.expanduser(workdir))
+        if not os.path.isdir(resolved):
+            sys.exit(f"luna-vm: workspace directory does not exist: {workdir}")
+        return resolved
+
+
+    def parse_share_spec(spec):
+        if not spec:
+            sys.exit("luna-vm: --share requires a non-empty directory path")
+
+        read_only = False
+        dest_part = None
+        if os.path.isdir(os.path.expanduser(spec)):
+            path_part = spec
+        else:
+            rest = spec
+            if rest.endswith(":ro"):
+                read_only = True
+                rest = rest[:-3]
+            elif rest.endswith(":rw"):
+                rest = rest[:-3]
+
+            if not rest:
+                sys.exit(f"luna-vm: --share requires a directory path (got {spec!r})")
+
+            if os.path.isdir(os.path.expanduser(rest)):
+                path_part = rest
+            elif ":" in rest:
+                path_part, dest_part = rest.rsplit(":", 1)
+            else:
+                path_part = rest
+
+        if not path_part:
+            sys.exit(f"luna-vm: --share requires a directory path (got {spec!r})")
+
+        host_path = os.path.realpath(os.path.expanduser(path_part))
+        if not os.path.isdir(host_path):
+            sys.exit(f"luna-vm: shared directory does not exist (or is not a directory): {path_part}")
+        if "," in host_path:
+            sys.exit(f"luna-vm: shared directory path cannot contain commas (vfkit limitation): {host_path}")
+
+        if dest_part is None:
+            name = os.path.basename(host_path)
+            if not name:
+                sys.exit(f"luna-vm: cannot derive mount name for {host_path}; specify <dir>:<name>")
+            mount_point = f"/workspaces/{name}"
+        elif dest_part.startswith("/"):
+            mount_point = os.path.normpath(dest_part)
+        else:
+            if "/" in dest_part or dest_part in ("", ".", ".."):
+                sys.exit(
+                    f"luna-vm: invalid share destination {dest_part!r}; "
+                    "use a plain name (mounted at /workspaces/<name>) or an absolute path"
+                )
+            mount_point = f"/workspaces/{dest_part}"
+
+        if mount_point in RESERVED_MOUNT_EXACT or mount_point.startswith(RESERVED_MOUNT_PREFIXES):
+            sys.exit(f"luna-vm: cannot mount extra share at reserved guest path: {mount_point}")
+
+        return {
+            "hostPath": host_path,
+            "mountPoint": mount_point,
+            "readOnly": read_only,
+        }
+
+
+    def resolve_shares(share_specs):
+        shares = []
+        by_mount = {}
+        for index, spec in enumerate(share_specs):
+            share = parse_share_spec(spec)
+            mount_point = share["mountPoint"]
+            if mount_point in by_mount:
+                sys.exit(
+                    f"luna-vm: duplicate mount point {mount_point} "
+                    f"(from {by_mount[mount_point]} and {share['hostPath']}); "
+                    "pass <dir>:<name> to disambiguate"
+                )
+            for existing_mp in by_mount:
+                if mount_point.startswith(existing_mp + "/") or existing_mp.startswith(mount_point + "/"):
+                    sys.exit(
+                        f"luna-vm: nested share mount points are not allowed: "
+                        f"{existing_mp} and {mount_point}"
+                    )
+            by_mount[mount_point] = share["hostPath"]
+            share["tag"] = f"extra{index}"
+            shares.append(share)
+        return shares
+
+
+    def quote_in_bash_c(arg):
+        """Quote a single argument for placement inside microvm-run's single-quoted `bash -c '...'`."""
+        return shlex.quote(arg).replace("'", "'\\'" + "'")
 
 
     def run_pty(cmd):
@@ -181,7 +325,7 @@ writers.writePython3Bin "luna-vm"
         return os.waitstatus_to_exitcode(status)
 
 
-    def stage_meta(meta_dir, workdir):
+    def stage_meta(meta_dir, workdir, extra_shares):
         home = os.path.expanduser("~")
         claude_md = os.path.join(home, ".claude", "CLAUDE.md")
         if os.path.isfile(claude_md):
@@ -201,6 +345,7 @@ writers.writePython3Bin "luna-vm"
         if os.path.isfile(title_sh):
             shutil.copyfile(title_sh, os.path.join(meta_dir, "gemini-title.sh"))
 
+        trusted_workspaces = ["/workspace", *(s["mountPoint"] for s in extra_shares)]
         settings_json = os.path.join(home, ".gemini", "antigravity-cli", "settings.json")
         if os.path.isfile(settings_json):
             with open(settings_json, "r", encoding="utf-8") as f:
@@ -211,8 +356,22 @@ writers.writePython3Bin "luna-vm"
                 f.write(
                     "($host[0] * $cur)\n"
                     "| .title = ($host[0].title // $cur.title)\n"
-                    '| .trustedWorkspaces = (((.trustedWorkspaces // []) + ["/workspace"]) | unique)\n'
+                    f"| .trustedWorkspaces = (((.trustedWorkspaces // []) + {json.dumps(trusted_workspaces)}) | unique)\n"
                 )
+
+        if extra_shares:
+            with open(os.path.join(meta_dir, "extra-shares.json"), "w", encoding="utf-8") as f:
+                json.dump(extra_shares, f, indent=2)
+            lines = [
+                f"extra host folders mounted live in this session (primary `/workspace` is `{workdir}`):",
+                *(
+                    f"- `{s['mountPoint']}` (from `{s['hostPath']}`, {'ro' if s['readOnly'] else 'rw'})"
+                    for s in extra_shares
+                ),
+                "",
+            ]
+            with open(os.path.join(meta_dir, "extra-shares-context.md"), "w", encoding="utf-8") as f:
+                f.write("\n".join(lines))
 
 
     SYNC_CMD = r"""
@@ -226,6 +385,10 @@ writers.writePython3Bin "luna-vm"
       if [ -r /etc/luna-sandbox-context.md ]; then
         printf "\n" >> ~/.claude/CLAUDE.md
         cat /etc/luna-sandbox-context.md >> ~/.claude/CLAUDE.md
+      fi
+      if [ -r /run/luna-meta/extra-shares-context.md ]; then
+        printf "\n" >> ~/.claude/CLAUDE.md
+        cat /run/luna-meta/extra-shares-context.md >> ~/.claude/CLAUDE.md
       fi
       # same brain 4 codex: ~/.codex/AGENTS.md is its global instructions. project_doc_max_bytes
       # only caps project AGENTS.md files, so th whole thing loads (codex just warns abt th size)
@@ -262,6 +425,10 @@ writers.writePython3Bin "luna-vm"
       : > ~/.gemini/GEMINI.md
       if [ -r /etc/luna-sandbox-context.md ]; then
         cat /etc/luna-sandbox-context.md >> ~/.gemini/GEMINI.md
+        printf "\n" >> ~/.gemini/GEMINI.md
+      fi
+      if [ -r /run/luna-meta/extra-shares-context.md ]; then
+        cat /run/luna-meta/extra-shares-context.md >> ~/.gemini/GEMINI.md
         printf "\n" >> ~/.gemini/GEMINI.md
       fi
       if [ -f /run/luna-meta/gemini/GEMINI.md ]; then
@@ -336,14 +503,17 @@ writers.writePython3Bin "luna-vm"
 
 
     def main():
-        mode, workdir, persist_size, claude_args = parse_args(sys.argv[1:])
+        mode, workdir, share_specs, persist_size, claude_args = parse_args(sys.argv[1:])
 
         xdg_data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
         state_dir = os.path.join(xdg_data, "luna-vm")
         if mode == "attach":
+            if share_specs:
+                sys.exit("luna-vm: --share cannot be used with --attach (shares must be attached at VM boot)")
             attach_vm(state_dir, claude_args)
 
         workdir = detect_workdir(workdir)
+        extra_shares = resolve_shares(share_specs)
         persist_img = os.path.join(state_dir, "persist.img")
         lock_file = os.path.join(state_dir, "persist.lock")
         os.makedirs(state_dir, exist_ok=True)
@@ -459,7 +629,7 @@ writers.writePython3Bin "luna-vm"
                         f.write(f"export REX_BLOCK={shlex.quote(os.environ['REX_BLOCK'])}\n")
             os.chmod(env_path, 0o600)
 
-            stage_meta(meta_dir, workdir)
+            stage_meta(meta_dir, workdir, extra_shares)
 
             home = os.path.expanduser("~")
             project_slug = workdir.replace("/", "-")
@@ -477,16 +647,34 @@ writers.writePython3Bin "luna-vm"
                 .replace("/var/empty/luna-vm-memory", memory_dir)
                 .replace("virtio-serial,stdio", f"virtio-serial,logFilePath={runtime_dir}/console.log")
             )
+            extra_vfkit_devices = [
+                f"--device {quote_in_bash_c(f'virtio-vsock,port=2222,socketURL={ssh_sock},connect')}",
+            ]
+            for share in extra_shares:
+                dev_spec = f"virtio-fs,sharedDir={share['hostPath']},mountTag={share['tag']}"
+                extra_vfkit_devices.append(f"--device {quote_in_bash_c(dev_spec)}")
+            extra_vfkit_str = " ".join(extra_vfkit_devices)
             runner_text = re.sub(
                 r"(bin/vfkit)",
-                rf"\1 --device virtio-vsock,port=2222,socketURL={ssh_sock},connect",
+                lambda match: f"{match.group(1)} {extra_vfkit_str}",
                 runner_text,
+                count=1,
             )
             with open(runner_script, "w", encoding="utf-8") as f:
                 f.write(runner_text)
             os.chmod(runner_script, 0o755)
 
-            print(f"luna-vm: booting microvm (workspace: {workdir})...", file=sys.stderr)
+            if extra_shares:
+                extras_desc = ", ".join(
+                    f"{s['mountPoint']}={s['hostPath']}" + (":ro" if s["readOnly"] else "")
+                    for s in extra_shares
+                )
+                print(
+                    f"luna-vm: booting microvm (workspace: {workdir}; extra: {extras_desc})...",
+                    file=sys.stderr,
+                )
+            else:
+                print(f"luna-vm: booting microvm (workspace: {workdir})...", file=sys.stderr)
             vfkit_log_path = os.path.join(runtime_dir, "vfkit.log")
             console_log_path = os.path.join(runtime_dir, "console.log")
             with open(vfkit_log_path, "wb") as vflog:
@@ -536,6 +724,9 @@ writers.writePython3Bin "luna-vm"
                     has_settings = any(a == "--settings" or a.startswith("--settings=") for a in claude_args)
                     if not has_settings:
                         claude_args = ["--settings", '{"enableTerminalSandbox": false}', *claude_args]
+                if extra_shares:
+                    add_dir_args = [f"--add-dir={s['mountPoint']}" for s in extra_shares]
+                    claude_args = [*add_dir_args, *claude_args]
                 remote_args = " ".join(shlex.quote(a) for a in claude_args)
                 remote_cmd = f"{SYNC_CMD}\ncd /workspace && exec {target_bin} {remote_args}"
 

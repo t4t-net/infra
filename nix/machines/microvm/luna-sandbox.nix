@@ -142,6 +142,50 @@
 
     # Expose SSH over virtio-vsock port 2222 so the host wrapper doesn't need to
     # guess the vmnet DHCP IP.
+    # extra host folders passed to luna-vm via --share / --add-dir. luna-vm attaches a virtio-fs
+    # device per share (tag extra0, extra1, ...) nd writes th manifest here; mount em before sshd
+    # so they r ready b4 any session starts
+    systemd.services.luna-sandbox-extra-shares = {
+      description = "Mount additional VirtioFS shares from luna-meta";
+      wantedBy = [ "multi-user.target" ];
+      before = [ "sshd.service" ];
+      after = [
+        "systemd-modules-load.service"
+        "local-fs.target"
+      ];
+      unitConfig = {
+        RequiresMountsFor = [ "/run/luna-meta" ];
+        ConditionPathExists = "/run/luna-meta/extra-shares.json";
+      };
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        ${pkgs.python3}/bin/python3 - <<'EOF'
+        import json
+        import os
+        import subprocess
+
+        with open("/run/luna-meta/extra-shares.json", "r", encoding="utf-8") as f:
+            shares = json.load(f)
+
+        for share in shares:
+            tag = share["tag"]
+            mount_point = share["mountPoint"]
+            read_only = bool(share.get("readOnly", False))
+            os.makedirs(mount_point, exist_ok=True)
+            if subprocess.run(["${pkgs.util-linux}/bin/mountpoint", "-q", mount_point]).returncode == 0:
+                continue
+            opts = "ro" if read_only else "defaults"
+            subprocess.run(
+                ["${pkgs.util-linux}/bin/mount", "-t", "virtiofs", "-o", opts, tag, mount_point],
+                check=True,
+            )
+        EOF
+      '';
+    };
+
     systemd.services.vsock-ssh-proxy = {
       description = "Bridge virtio-vsock:2222 to local sshd";
       after = [ "sshd.service" ];
@@ -185,14 +229,14 @@
 
       first thing 2 know: it is SO safe 2 roam free in here!! u hav passwordless `sudo` as `luna`, and the rootfs + base `/nix/store` come from a read-only `erofs` image that resets every reboot. u cant see ellie's host `~/`, `~/.ssh`, `~/.config/sops`, or any other repos on her macbook, so going wild with `/etc`, systemd services, packages, or `/tmp` inside the VM literally cannot hurt her host >w<
 
-      the ONE thing shared live with her macbook is `/workspace` — thats a VirtioFS mount of whatever repo/dir ellie launched `luna-vm` in, so still be normal-careful with repo files and keep commits clean with `jj`!!
+      the host dirs shared live with her macbook are `/workspace` (the primary repo/dir ellie launched `luna-vm` in) plus any extra folders she passed at boot with `--share <dir>[:dest][:ro]` (alias `--add-dir`), so still be normal-careful with repo files in all shared folders and keep commits clean with `jj`!!
 
       heres ur layout so u dont get lost:
-      `/workspace` is the active host repo/directory (live edits on ellie's macbook). `/persist` is ur persistent 20G `ext4` volume (`persist.img` on host) that survives reboots. `/home/luna` is bind-mounted to `/persist/home/luna` so ur shell history, `~/.claude`, `~/.gemini/antigravity-cli`, and tool caches stick around. `/nix/.rw-store` is bind-mounted to `/persist/nix-rw-store` (`writableStoreOverlay` on `/nix/store`) so `nix develop` and `nix shell` caches survive reboots too!! `/run/luna-meta` is a read-only VirtioFS staging dir from the host (`authorized_keys`, `env`, staged configs/memories).
+      `/workspace` is the active host repo/directory (live edits on ellie's macbook). extra shared host folders live under `/workspaces/<name>` by default (or a custom `<dest>` path, optionally mounted `:ro` read-only at the kernel VirtioFS layer), with their manifest at `/run/luna-meta/extra-shares.json` — if any are mounted this boot they're listed right below this section and already passed to claude/codex/agy via `--add-dir`. shares are attached by `vfkit` at boot (not hot-pluggable via `--attach`), so if u ever need another repo from ellie's mac, ask her to relaunch with `--share <dir>`!! `/persist` is ur persistent 20G `ext4` volume (`persist.img` on host) that survives reboots. `/home/luna` is bind-mounted to `/persist/home/luna` so ur shell history, `~/.claude`, `~/.gemini/antigravity-cli`, and tool caches stick around. `/nix/.rw-store` is bind-mounted to `/persist/nix-rw-store` (`writableStoreOverlay` on `/nix/store`) so `nix develop` and `nix shell` caches survive reboots too!! `/run/luna-meta` is a read-only VirtioFS staging dir from the host (`authorized_keys`, `env`, `extra-shares.json`, staged configs/memories).
 
       memories!! at th start of every session, check `/home/luna/.claude/projects/-workspace/memory/MEMORY.md` (a live read-write VirtioFS mount of th host's project memory dir via `/run/luna-memory`) for project memories — especially `commit-attribution-luna-only.md` and `luna-github-app.md`!!
 
-      networking is `vmnet` user-mode NAT so u have normal internet. rex!! luna-vm forwards ellie's mac rex server in as a unix socket at `/run/luna-rex/server.sock` nd sets `REX_SERVER` 2 it, so plain `rex` drives terminals on her mac (no tcp proxy, no `-S 127.0.0.1:3940` in here). th server sees ellie's ssh as th peer, not my block, so name targets explicitly: `$REX_BLOCK` is th mac block luna-vm runs in, so `-s "$REX_BLOCK"` 4 commands tht take a session. if `REX_SERVER` is unset, rex wasnt running wen ellie launched me nd theres no rex this boot. host SSH connects over `virtio-vsock` port 2222. there r zero host SSH keys or push creds in here, so commit locally w `jj` in `/workspace` and ellie will push from macOS :3 oh and Rosetta 2 is enabled so `x86_64-linux` binaries work via `binfmt_misc` too!! have fun zoomies!!
+      networking is `vmnet` user-mode NAT so u have normal internet. rex!! luna-vm forwards ellie's mac rex server in as a unix socket at `/run/luna-rex/server.sock` nd sets `REX_SERVER` 2 it, so plain `rex` drives terminals on her mac (no tcp proxy, no `-S 127.0.0.1:3940` in here). th server sees ellie's ssh as th peer, not my block, so name targets explicitly: `$REX_BLOCK` is th mac block luna-vm runs in, so `-s "$REX_BLOCK"` 4 commands tht take a session. if `REX_SERVER` is unset, rex wasnt running wen ellie launched me nd theres no rex this boot. host SSH connects over `virtio-vsock` port 2222. there r zero host SSH keys or push creds in here, so commit locally w `jj` in `/workspace` (or any rw shared repo under `/workspaces/`) and ellie will push from macOS :3 oh and Rosetta 2 is enabled so `x86_64-linux` binaries work via `binfmt_misc` too!! have fun zoomies!!
     '';
 
     environment.systemPackages = with pkgs; [

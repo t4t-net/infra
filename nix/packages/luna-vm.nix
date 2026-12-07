@@ -49,6 +49,7 @@ writers.writePython3Bin "luna-vm"
     Options:
       --shell             Drop into an interactive bash shell instead of claude
       --agy               Launch antigravity-cli (agy) instead of claude
+      --codex             Launch codex instead of claude
       --attach            Attach an interactive shell (or -- cmd...) to a running luna-vm
       --workspace <dir>   Share <dir> as /workspace (default: jj/git root or $PWD)
       --size <size>       Initial size for persist.img if creating it (default: 20G)
@@ -68,6 +69,9 @@ writers.writePython3Bin "luna-vm"
                 i += 1
             elif arg == "--agy":
                 mode = "agy"
+                i += 1
+            elif arg == "--codex":
+                mode = "codex"
                 i += 1
             elif arg == "--attach":
                 mode = "attach"
@@ -527,7 +531,7 @@ writers.writePython3Bin "luna-vm"
             if mode == "shell":
                 remote_cmd = f"{SYNC_CMD}\ncd /workspace && exec bash -l"
             else:
-                target_bin = "agy" if mode == "agy" else "claude"
+                target_bin = {"agy": "agy", "codex": "codex"}.get(mode, "claude")
                 if mode == "agy":
                     has_settings = any(a == "--settings" or a.startswith("--settings=") for a in claude_args)
                     if not has_settings:

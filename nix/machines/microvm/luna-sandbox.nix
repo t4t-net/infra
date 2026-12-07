@@ -76,6 +76,9 @@
     # Persist /home/luna and writable /nix/store overlay on the ext4 volume.
     fileSystems."/persist".neededForBoot = true;
 
+    # luna-meta is host-staged input (authorized_keys, env, etc.), never written from in here
+    fileSystems."/run/luna-meta".options = [ "ro" ];
+
     fileSystems."/home/luna" = {
       device = "/persist/home/luna";
       fsType = "none";
@@ -155,6 +158,13 @@
     services.openssh = {
       enable = true;
       authorizedKeysFiles = lib.mkForce [ "/run/luna-meta/authorized_keys" ];
+      # only reached thru vsock-ssh-proxy, which dials 127.0.0.1:22
+      listenAddresses = [
+        {
+          addr = "127.0.0.1";
+          port = 22;
+        }
+      ];
       settings = {
         PasswordAuthentication = false;
         KbdInteractiveAuthentication = false;
@@ -170,6 +180,7 @@
 
     # Expose SSH over virtio-vsock port 2222 so the host wrapper doesn't need to
     # guess the vmnet DHCP IP.
+
     # extra host folders passed to luna-vm via --share / --add-dir. luna-vm attaches a virtio-fs
     # device per share (tag extra0, extra1, ...) nd writes th manifest here; mount em before sshd
     # so they r ready b4 any session starts
@@ -228,12 +239,15 @@
 
     networking.useNetworkd = true;
     systemd.network.enable = true;
+    systemd.network.wait-online.enable = true;
     systemd.network.networks."10-usernet" = {
       matchConfig.Type = "ether";
-      networkConfig.DHCP = "yes";
+      networkConfig = {
+        DHCP = "ipv4";
+        LinkLocalAddressing = "no";
+        IPv6AcceptRA = false;
+      };
     };
-
-    environment.etc."pi".source = "/run/luna-meta/pi-managed";
 
     # stable path 4 nix-packaged pi-subagents so ~/.pi/agent/settings.json doesnt hardcode store hashes
     environment.etc."luna-sandbox/pi-packages/pi-subagents".source =
@@ -286,6 +300,8 @@
       jq
       jujutsu
       neovim
+      # used by guest services nd scripts
+      python3
       ripgrep
       rv32ima.luna-gh
       rv32ima.luna-voice-hooks

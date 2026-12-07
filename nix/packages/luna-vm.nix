@@ -1,5 +1,4 @@
 {
-  lib,
   writers,
   inputs,
   e2fsprogs,
@@ -16,6 +15,7 @@ writers.writePython3Bin "luna-vm"
   }
   ''
     import errno
+    import json
     import fcntl
     import os
     import pty
@@ -40,6 +40,7 @@ writers.writePython3Bin "luna-vm"
 
     # guest end of th forwarded rex socket (dir made 0700 luna by tmpfiles in luna-sandbox.nix)
     REX_GUEST_SOCK = "/run/luna-rex/server.sock"
+
     USAGE = """\
     Usage: luna-vm [options] [-- claude-args...]
 
@@ -454,28 +455,9 @@ writers.writePython3Bin "luna-vm"
       # only caps project AGENTS.md files, so th whole thing loads (codex just warns abt th size)
       mkdir -p ~/.codex
       cp -f ~/.claude/CLAUDE.md ~/.codex/AGENTS.md
-      # same brain 4 pi: ~/.pi/agent/AGENTS.md is its global context file; also link staged
-      # managed extensions from /etc/pi/pi-extensions without clobbering user-owned entries
+      # same brain 4 pi: ~/.pi/agent/AGENTS.md is its global context file
       mkdir -p ~/.pi/agent/extensions
       cp -f ~/.claude/CLAUDE.md ~/.pi/agent/AGENTS.md
-        src="/etc/pi/pi-extensions/$ext"
-        dest="$HOME/.pi/agent/extensions/$ext"
-        if [ -d "$src" ]; then
-          if [ -L "$dest" ]; then
-            target=$(readlink "$dest" || true)
-            case "$target" in
-              /etc/pi/*|/run/luna-meta/pi-managed/*) ln -sfn "$src" "$dest" ;;
-            esac
-          elif [ ! -e "$dest" ]; then
-            ln -s "$src" "$dest"
-          fi
-        elif [ -L "$dest" ]; then
-          target=$(readlink "$dest" || true)
-          case "$target" in
-            /etc/pi/*|/run/luna-meta/pi-managed/*) rm -f "$dest" ;;
-          esac
-        fi
-      done
       pi_subagents=/etc/luna-sandbox/pi-packages/pi-subagents
       if [ -d "$pi_subagents" ]; then
         pi_settings="$HOME/.pi/agent/settings.json"
@@ -635,6 +617,7 @@ writers.writePython3Bin "luna-vm"
             f.write(runtime_dir)
 
         vm_proc = None
+        ssh_forward_opts = []
         ssh_opts = [
             "-i", ssh_key,
             "-o", "IdentitiesOnly=yes",
@@ -699,9 +682,18 @@ writers.writePython3Bin "luna-vm"
                 ssh_forward_opts += ["-R", f"{REX_GUEST_SOCK}:{rex_host_sock}"]
             elif rex_host_sock:
                 print(f"luna-vm: warning: no rex server socket at {rex_host_sock}, not forwarding rex", file=sys.stderr)
+
             env_path = os.path.join(meta_dir, "env")
             with open(env_path, "w", encoding="utf-8") as f:
-                for var in ("ANTHROPIC_API_KEY", "OP_SERVICE_ACCOUNT_TOKEN"):
+                for var in (
+                    "ANTHROPIC_API_KEY",
+                    "OP_SERVICE_ACCOUNT_TOKEN",
+                    "ANTHROPIC_MODEL",
+                    "ANTHROPIC_SMALL_FAST_MODEL",
+                    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+                    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+                ):
                     val = os.environ.get(var, "")
                     if val:
                         f.write(f"export {var}={shlex.quote(val)}\n")
@@ -825,7 +817,7 @@ writers.writePython3Bin "luna-vm"
                 remote_args = " ".join(shlex.quote(a) for a in claude_args)
                 remote_cmd = f"{SYNC_CMD}\ncd /workspace && exec {target_bin} {remote_args}"
 
-            rc = run_pty([SSH, "-t", *ssh_opts, "luna@localhost", remote_cmd])
+            rc = run_pty([SSH, "-t", *ssh_opts, *ssh_forward_opts, "luna@localhost", remote_cmd])
             sys.exit(rc)
         finally:
             cleanup()

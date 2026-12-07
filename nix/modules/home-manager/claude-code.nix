@@ -15,12 +15,6 @@ in
       default = "op://Employee/luna-sandbox-sa/credential";
       description = "1Password secret reference for OP_SERVICE_ACCOUNT_TOKEN inside luna-sandbox (empty to disable).";
     };
-      type = lib.types.str;
-      default = "";
-    };
-      type = lib.types.str;
-      default = "";
-    };
   };
 
   config = {
@@ -31,6 +25,22 @@ in
           defaultOpRef = lunaVmCfg.opRef;
         };
       voiceHooks = pkgs.rv32ima.luna-voice-hooks;
+      icmBin = lib.getExe pkgs.rv32ima.icm;
+      icmConfigPath =
+        if pkgs.stdenv.isDarwin then
+          "Library/Application Support/dev.icm.icm/config.toml"
+        else
+          ".config/icm/config.toml";
+      icmConfig = (pkgs.formats.toml { }).generate "icm-config.toml" {
+        embeddings.enabled = true;
+        extraction.summarizer.provider = "auto";
+      };
+      icmClaudeEntry = {
+        type = "stdio";
+        command = icmBin;
+        args = [ "serve" ];
+      };
+      pythonTomlkit = pkgs.python3.withPackages (ps: [ ps.tomlkit ]);
       # th hook events this module owns in ~/.claude/settings.json!! other events nd keys r left alone
       managedHooks = {
         UserPromptSubmit = [
@@ -60,8 +70,13 @@ in
     in
     {
       home.packages = [
+        pkgs.unstable.claude-code
+        # openai's codex cli
+        pkgs.unstable.codex
         # google's antigravity tui agent (binary is `agy`),, only in unstable so far
         pkgs.unstable.antigravity-cli
+        # shared local sqlite + onnx memory mcp server 4 claude code nd codex
+        pkgs.rv32ima.icm
         # luna's own github identity (th luna-t4t app), so her PRs need ellie's approval
         pkgs.rv32ima.luna-gh
         lunaVm
@@ -104,6 +119,9 @@ in
         source = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.dotfiles/claude";
       };
 
+      home.file.".codex/AGENTS.md".source =
+        config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.dotfiles/claude/CLAUDE.md";
+
       # settings.json is gitignored runtime state (claude code rewrites it 4 /model, /effort etc), so th hooks
       # get merged in on every switch instead of living in it. a `--settings` flag on th wrapper wud miss th
       # sessions claude code spawns itself, cuz those exec th raw binary
@@ -113,6 +131,34 @@ in
         merged=$(${pkgs.jq}/bin/jq --argjson managed ${lib.escapeShellArg (builtins.toJSON managedHooks)} \
           '.hooks = ((.hooks // {}) + $managed)' <<<"$current")
         run ${pkgs.bash}/bin/bash -c 'printf "%s\n" "$1" > "$2"' _ "$merged" "$settings"
+      '';
+
+      home.file.${icmConfigPath}.source = icmConfig;
+
+      # both ~/.claude.json nd ~/.codex/config.toml r mutable runtime state, so merge th icm mcp
+      # entry on switch instead of owning th whole files
+      home.activation.icmMcpServers = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+        claude_json="${config.home.homeDirectory}/.claude.json"
+        current=$(cat "$claude_json" 2>/dev/null || echo '{}')
+        merged=$(${pkgs.jq}/bin/jq --argjson icm ${lib.escapeShellArg (builtins.toJSON icmClaudeEntry)} \
+          '.mcpServers = ((.mcpServers // {}) + { icm: $icm })' <<<"$current")
+        run ${pkgs.bash}/bin/bash -c 'printf "%s\n" "$1" > "$2"' _ "$merged" "$claude_json"
+
+        codex_toml="${config.home.homeDirectory}/.codex/config.toml"
+        run mkdir -p "$(dirname "$codex_toml")"
+        run ${pythonTomlkit}/bin/python3 - "$codex_toml" ${lib.escapeShellArg icmBin} <<'PY'
+import os, sys, tomlkit
+
+path, icm_bin = sys.argv[1], sys.argv[2]
+doc = tomlkit.parse(open(path).read()) if os.path.exists(path) else tomlkit.document()
+servers = doc.setdefault("mcp_servers", tomlkit.table(is_super_table=True))
+entry = tomlkit.table()
+entry["command"] = icm_bin
+entry["args"] = ["serve"]
+servers["icm"] = entry
+with open(path, "w") as f:
+    f.write(tomlkit.dumps(doc))
+PY
       '';
     };
   };

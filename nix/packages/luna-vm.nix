@@ -221,6 +221,10 @@ writers.writePython3Bin "luna-vm"
         printf "\n" >> ~/.claude/CLAUDE.md
         cat /etc/luna-sandbox-context.md >> ~/.claude/CLAUDE.md
       fi
+      # same brain 4 codex: ~/.codex/AGENTS.md is its global instructions. project_doc_max_bytes
+      # only caps project AGENTS.md files, so th whole thing loads (codex just warns abt th size)
+      mkdir -p ~/.codex
+      cp -f ~/.claude/CLAUDE.md ~/.codex/AGENTS.md
       if [ -d /run/luna-memory ]; then
         mkdir -p ~/.claude/projects/-workspace
         if [ -d ~/.claude/projects/-workspace/memory ] && [ ! -L ~/.claude/projects/-workspace/memory ]; then

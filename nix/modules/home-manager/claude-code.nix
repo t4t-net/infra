@@ -70,8 +70,8 @@ in
     in
     {
       home.packages = [
-        pkgs.unstable.claude-code
-        # openai's codex cli
+        (pkgs.rv32ima.claude-code-sandboxed.override { inherit (pkgs.unstable) claude-code; })
+        # openai's codex cli,, ~/.dotfiles/bin/codex runs it thru ai-sandbox on th work laptop
         pkgs.unstable.codex
         # google's antigravity tui agent (binary is `agy`),, only in unstable so far
         pkgs.unstable.antigravity-cli

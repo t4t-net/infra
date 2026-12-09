@@ -5,10 +5,8 @@
   ...
 }:
 {
-  rv32ima.lunaVm = {
-    # personal 1p vault item for luna-t4t[bot], not on work laptop
-    opRef = "";
-  };
+  # personal luna-vm / luna-t4t[bot] tooling stays off th work laptop
+  rv32ima.lunaVm.enable = false;
 
   users.users."eford" = {
     shell = pkgs.fish;

@@ -10,6 +10,12 @@ let
 in
 {
   options.rv32ima.lunaVm = {
+    enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Install luna-vm, its *-vm wrappers, luna-gh, and claude-halogen.";
+    };
+
     opRef = lib.mkOption {
       type = lib.types.str;
       default = "op://Employee/luna-sandbox-sa/credential";
@@ -77,6 +83,8 @@ in
         pkgs.unstable.antigravity-cli
         # shared local sqlite + onnx memory mcp server 4 claude code nd codex
         pkgs.rv32ima.icm
+      ]
+      ++ lib.optionals lunaVmCfg.enable [
         # luna's own github identity (th luna-t4t app), so her PRs need ellie's approval
         pkgs.rv32ima.luna-gh
         lunaVm

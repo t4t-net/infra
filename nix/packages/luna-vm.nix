@@ -811,6 +811,17 @@ writers.writePython3Bin "luna-vm"
                     has_settings = any(a == "--settings" or a.startswith("--settings=") for a in claude_args)
                     if not has_settings:
                         claude_args = ["--settings", '{"enableTerminalSandbox": false}', *claude_args]
+                    has_agent = any(a == "--agent" or a.startswith("--agent=") for a in claude_args)
+                    has_resume = any(
+                        a in ("-c", "--continue", "--conversation") or a.startswith("--conversation=")
+                        for a in claude_args
+                    )
+                    if (
+                        not has_agent
+                        and not has_resume
+                        and os.path.isfile(os.path.join(meta_dir, "gemini-config", "agents", "luna.md"))
+                    ):
+                        claude_args = ["--agent", "luna", *claude_args]
                 if extra_shares and mode != "pi":
                     add_dir_args = [f"--add-dir={s['mountPoint']}" for s in extra_shares]
                     claude_args = [*add_dir_args, *claude_args]

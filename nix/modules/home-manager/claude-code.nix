@@ -130,6 +130,10 @@ in
       home.file.".codex/AGENTS.md".source =
         config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.dotfiles/claude/CLAUDE.md";
 
+      # agy custom agents (system-prompt level, avoids GEMINI.md's 24 KB rule cap)
+      home.file.".gemini/config/agents".source =
+        config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.dotfiles/agents";
+
       # settings.json is gitignored runtime state (claude code rewrites it 4 /model, /effort etc), so th hooks
       # get merged in on every switch instead of living in it. a `--settings` flag on th wrapper wud miss th
       # sessions claude code spawns itself, cuz those exec th raw binary

@@ -9,7 +9,9 @@
 {
   imports = [
     (self.lib.nixosModule "nixos/impermanence")
+    (self.lib.nixosModule "nixos/audio-production")
     (self.lib.nixosModule "nixos/home-manager")
+    (self.lib.nixosModule "home-manager/agy")
     (self.lib.nixosModule "nixos/update-dotfiles")
     (self.lib.nixosModule "nixos/remote-builder")
     (self.lib.nixosModule "nixos/services/tailscale")
@@ -35,6 +37,7 @@
     '';
 
     rv32ima.machine.impermanence.enable = true;
+    rv32ima.machine.audioProduction.enable = true;
     rv32ima.machine.impermanence.extraPersistDirectories = [
       {
         path = /var/lib/sbctl;

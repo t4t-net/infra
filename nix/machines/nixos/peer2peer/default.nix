@@ -9,6 +9,7 @@
   imports = [
     (self.lib.nixosModule "nixos/impermanence")
     (self.lib.nixosModule "nixos/home-manager")
+    (self.lib.nixosModule "home-manager/agy")
     (self.lib.nixosModule "nixos/update-dotfiles")
     (self.lib.nixosModule "nixos/remote-builder")
     (self.lib.nixosModule "nixos/bootstrapper")
@@ -136,27 +137,8 @@
     networking.domain = "sea.t4t.net";
     system.primaryUser = "ellie";
 
-    home-manager.users.ellie =
-      { config, lib, ... }:
-      {
-        home.packages = [
-          pkgs.unstable.antigravity-cli
-          pkgs.ffmpeg
-        ];
-
-        # agy custom agents (system-prompt level, avoids GEMINI.md's 24 KB rule cap)
-        home.file.".gemini/config/agents".source =
-          config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.dotfiles/agents";
-
-        # _EXEBOX (agy's terminal sandbox) bind-mounts /usr nd /nix/store, not /run/current-system/sw/bin
-        # or ~/.nix-profile/bin, so default it off on nixos while leaving ellie's other settings alone
-        home.activation.agyNixOsSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-          settings="${config.home.homeDirectory}/.gemini/antigravity-cli/settings.json"
-          run mkdir -p "$(dirname "$settings")"
-          current=$([ -s "$settings" ] && cat "$settings" || echo '{}')
-          merged=$(${pkgs.jq}/bin/jq 'if has("enableTerminalSandbox") then . else .enableTerminalSandbox = false end' <<<"$current")
-          run ${pkgs.bash}/bin/bash -c 'printf "%s\n" "$1" > "$2"' _ "$merged" "$settings"
-        '';
-      };
+    home-manager.users.ellie.home.packages = [
+      pkgs.ffmpeg
+    ];
   };
 }

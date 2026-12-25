@@ -627,6 +627,22 @@
         "url": "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.xz"
       }
     },
+    "nocturne": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798240705,
+        "narHash": "sha256-3ibED7KJtck1GK8iEWIHkvtHgkBV72DtyAjXkENOZ9M=",
+        "owner": "rv32ima",
+        "repo": "nocturne",
+        "rev": "c29456d275fff45597b9d4e0b04f69433f84217c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "rv32ima",
+        "repo": "nocturne",
+        "type": "github"
+      }
+    },
     "npm-lockfile-fix": {
       "inputs": {
         "nixpkgs": [
@@ -759,6 +775,7 @@
         "nixpkgs": "nixpkgs_2",
         "nixpkgs-darwin": "nixpkgs-darwin",
         "nixpkgs-unstable": "nixpkgs-unstable",
+        "nocturne": "nocturne",
         "rex": "rex",
         "rust-overlay": "rust-overlay_2",
         "sops-nix": "sops-nix",

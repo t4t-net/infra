@@ -1,0 +1,36 @@
+{
+  inputs,
+  lib,
+  pkgs,
+  ...
+}:
+# archives nocturne's 50hz raw piezo + 6-zone cap + ambient + tap stream from eight-pod over
+# tailscale into daily-rotated .jsonl.gz files. DynamicUser + StateDirectory puts data in
+# /var/lib/private/nocturne-recorder, which impermanence persists nd restic backs up 4 free :3
+{
+  config = {
+    systemd.services.nocturne-recorder = {
+      description = "nocturne pod 4 raw telemetry archiver";
+      after = [
+        "network-online.target"
+        "tailscaled.service"
+      ];
+      wants = [ "network-online.target" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        ExecStart = "${lib.getExe pkgs.python3} ${inputs.nocturne}/scripts/record_raw.py --url ws://eight-pod:3000/ws/raw --out /var/lib/nocturne-recorder";
+        Restart = "always";
+        RestartSec = "5s";
+        DynamicUser = true;
+        StateDirectory = "nocturne-recorder";
+        ProtectHome = true;
+        PrivateDevices = true;
+        CapabilityBoundingSet = "";
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+        ];
+      };
+    };
+  };
+}

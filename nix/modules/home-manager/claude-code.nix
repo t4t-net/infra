@@ -46,6 +46,11 @@ in
         command = icmBin;
         args = [ "serve" ];
       };
+      icmAgyEntry = {
+        command = icmBin;
+        args = [ "serve" ];
+        disabled = false;
+      };
       pythonTomlkit = pkgs.python3.withPackages (ps: [ ps.tomlkit ]);
       # th hook events this module owns in ~/.claude/settings.json!! other events nd keys r left alone
       managedHooks = {
@@ -147,14 +152,22 @@ in
 
       home.file.${icmConfigPath}.source = icmConfig;
 
-      # both ~/.claude.json nd ~/.codex/config.toml r mutable runtime state, so merge th icm mcp
-      # entry on switch instead of owning th whole files
+      # ~/.claude.json, ~/.codex/config.toml, nd ~/.gemini/config/mcp_config.json r mutable runtime
+      # state, so merge th icm mcp entry on switch instead of owning th whole files
       home.activation.icmMcpServers = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
         claude_json="${config.home.homeDirectory}/.claude.json"
         current=$(cat "$claude_json" 2>/dev/null || echo '{}')
         merged=$(${pkgs.jq}/bin/jq --argjson icm ${lib.escapeShellArg (builtins.toJSON icmClaudeEntry)} \
           '.mcpServers = ((.mcpServers // {}) + { icm: $icm })' <<<"$current")
         run ${pkgs.bash}/bin/bash -c 'printf "%s\n" "$1" > "$2"' _ "$merged" "$claude_json"
+
+        agy_json="${config.home.homeDirectory}/.gemini/config/mcp_config.json"
+        run mkdir -p "$(dirname "$agy_json")"
+        agy_current=$(cat "$agy_json" 2>/dev/null || echo '{}')
+        [[ -s "$agy_json" ]] || agy_current='{}'
+        agy_merged=$(${pkgs.jq}/bin/jq --argjson icm ${lib.escapeShellArg (builtins.toJSON icmAgyEntry)} \
+          '.mcpServers = ((.mcpServers // {}) + { icm: $icm })' <<<"$agy_current")
+        run ${pkgs.bash}/bin/bash -c 'printf "%s\n" "$1" > "$2"' _ "$agy_merged" "$agy_json"
 
         codex_toml="${config.home.homeDirectory}/.codex/config.toml"
         run mkdir -p "$(dirname "$codex_toml")"

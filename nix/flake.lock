@@ -630,11 +630,11 @@
     "nocturne": {
       "flake": false,
       "locked": {
-        "lastModified": 1798269171,
-        "narHash": "sha256-ZxR39F23njQUXMpLBakdhFctWTpHImGjMOKdApXQniA=",
+        "lastModified": 1798269666,
+        "narHash": "sha256-T3Nxr/9ua+YWv5MA904lJc3pbnKhxTr/BrXf1HZVt+g=",
         "owner": "rv32ima",
         "repo": "nocturne",
-        "rev": "c1fa4f40437f7c7604d1f810a4937ceec3bfa03c",
+        "rev": "60d39e7312dbd93d6f9ed22e4bd8b7b3104d40e6",
         "type": "github"
       },
       "original": {

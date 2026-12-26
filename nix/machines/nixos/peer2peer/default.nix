@@ -30,6 +30,7 @@
     (self.lib.nixosModule "nixos/services/copyparty")
     (self.lib.nixosModule "nixos/services/soularr")
     (self.lib.nixosModule "nixos/services/nocturne-recorder")
+    (self.lib.nixosModule "nixos/services/nocturne-brain")
 
     (self.lib.nixosModule "users/root")
     (self.lib.nixosModule "users/ellie")

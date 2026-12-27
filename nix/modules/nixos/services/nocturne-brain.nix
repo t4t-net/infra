@@ -19,6 +19,16 @@ let
       scipy
     ]
   );
+  stagerPython = pkgs.python3.withPackages (
+    ps: with ps; [
+      numpy
+      scipy
+      torch
+    ]
+  );
+  stagerBin = pkgs.writeShellScript "nocturne-train-stager" ''
+    exec ${lib.getExe stagerPython} ${inputs.nocturne}/companion/train_stager.py "$@"
+  '';
 in
 {
   config = {
@@ -40,6 +50,7 @@ in
       after = [
         "network-online.target"
         "tailscaled.service"
+        "nocturne-recorder.service"
       ];
       wants = [ "network-online.target" ];
       wantedBy = [ "multi-user.target" ];
@@ -47,13 +58,16 @@ in
         TZ = "America/Los_Angeles";
       };
       serviceConfig = {
-        ExecStart = "${lib.getExe brainPython} ${inputs.nocturne}/companion/nocturne_brain.py --url http://eight-pod:3000 --data-dir /var/lib/nocturne-brain --http-bind 127.0.0.1:${toString port} --public-url ${publicUrl}";
+        ExecStart = "${lib.getExe brainPython} ${inputs.nocturne}/companion/nocturne_brain.py --url http://eight-pod:3000 --data-dir /var/lib/nocturne-brain --raw-dir /run/nocturne-recorder --trainer-bin ${stagerBin} --http-bind 127.0.0.1:${toString port} --public-url ${publicUrl}";
         EnvironmentFile = config.sops.templates."nocturne-brain/env".path;
         Restart = "always";
         RestartSec = "5s";
         DynamicUser = true;
         StateDirectory = "nocturne-brain";
         StateDirectoryMode = "0700";
+        BindReadOnlyPaths = [
+          "-/var/lib/private/nocturne-recorder:/run/nocturne-recorder"
+        ];
         UMask = "0077";
         ProtectHome = true;
         PrivateDevices = true;

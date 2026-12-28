@@ -57,6 +57,18 @@ in
       description = "Staging directory where tiddl downloads albums before Lidarr imports them.";
     };
 
+    bandcampCookieFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Optional path to a file containing the Bandcamp identity cookie for collection sync.";
+    };
+
+    bandcampDownloadDir = lib.mkOption {
+      type = lib.types.str;
+      default = "/media/downloads/bandcamp";
+      description = "Staging directory where Bandcamp FLAC zips are extracted before Lidarr imports them.";
+    };
+
     discordWebhookUrlFile = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -92,25 +104,34 @@ in
       group = cfg.group;
     };
 
-    systemd.tmpfiles.settings."10-cratehound-downloads"."${cfg.tidalDownloadDir}".d = {
-      inherit (cfg) user group;
-      mode = "0775";
+    systemd.tmpfiles.settings."10-cratehound-downloads" = {
+      "${cfg.tidalDownloadDir}".d = {
+        inherit (cfg) user group;
+        mode = "0775";
+      };
+      "${cfg.bandcampDownloadDir}".d = {
+        inherit (cfg) user group;
+        mode = "0775";
+      };
     };
 
     services.cratehound = {
       enable = true;
       inherit (cfg) user group dataDir;
       settings = {
-        sources = [
-          "tidal"
-          "slskd"
-        ];
+        sources =
+          (lib.optionals (cfg.bandcampCookieFile != null) [ "bandcamp" ])
+          ++ [
+            "tidal"
+            "slskd"
+          ];
         server.listen = "127.0.0.1:${toString cfg.port}";
         lidarr = {
           url = "http://127.0.0.1:8686";
           api_key_file = config.sops.secrets."services/soularr/lidarr-api-key".path;
           slskd_download_dir = "/media/downloads/slskd/complete";
           tidal_download_dir = cfg.tidalDownloadDir;
+          bandcamp_download_dir = cfg.bandcampDownloadDir;
           sync_interval_secs = 300;
           include_cutoff_unmet = false;
         };
@@ -138,6 +159,16 @@ in
           circuit_breaker_failures = 3;
           circuit_breaker_cooldown_secs = 1800;
           min_match_score = 0.80;
+        };
+        bandcamp = {
+          enabled = cfg.bandcampCookieFile != null;
+          download_dir = cfg.bandcampDownloadDir;
+          format = "flac";
+          sync_interval_secs = 900;
+          min_match_score = 0.80;
+        }
+        // lib.optionalAttrs (cfg.bandcampCookieFile != null) {
+          identity_cookie_file = cfg.bandcampCookieFile;
         };
         rate_limit = {
           min_search_interval_secs = 45;

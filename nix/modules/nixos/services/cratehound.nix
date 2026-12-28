@@ -163,6 +163,7 @@ in
         bandcamp = {
           enabled = cfg.bandcampCookieFile != null;
           download_dir = cfg.bandcampDownloadDir;
+          music_dir = "/media/music";
           format = "flac";
           sync_interval_secs = 900;
           min_match_score = 0.80;

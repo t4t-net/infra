@@ -56,6 +56,12 @@ in
       default = "/media/downloads/tiddl";
       description = "Staging directory where tiddl downloads albums before Lidarr imports them.";
     };
+
+    discordWebhookUrlFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Optional path to a file containing a Discord webhook URL for error alerts.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -75,6 +81,12 @@ in
     };
 
     sops.secrets."services/soularr/soulseek-api-key" = {
+      sopsFile = cfg.secretsFile;
+      owner = cfg.user;
+      group = cfg.group;
+    };
+
+    sops.secrets."services/soularr/discord-webhook-url" = {
       sopsFile = cfg.secretsFile;
       owner = cfg.user;
       group = cfg.group;
@@ -160,6 +172,15 @@ in
           max_peer_queue = 50;
           max_concurrent_downloads = 4;
           ignored_users = [ "uniqueslskd7" ];
+        };
+        notifications = {
+          hostname = config.networking.hostName;
+          cooldown_secs = 900;
+          discord_webhook_url_file =
+            if cfg.discordWebhookUrlFile != null then
+              cfg.discordWebhookUrlFile
+            else
+              config.sops.secrets."services/soularr/discord-webhook-url".path;
         };
       };
     };

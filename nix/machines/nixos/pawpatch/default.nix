@@ -25,7 +25,7 @@
     (self.lib.nixosModule "nixos/services/pawpatch/overseerr")
     (self.lib.nixosModule "nixos/services/pawpatch/nzbget")
     (self.lib.nixosModule "nixos/services/pawpatch/unpackerr")
-    (self.lib.nixosModule "nixos/services/pawpatch/soularr")
+    (self.lib.nixosModule "nixos/services/cratehound")
 
     (self.lib.nixosModule "users/root")
     (self.lib.nixosModule "users/ellie")
@@ -68,6 +68,12 @@
     networking.hostId = "93db2077";
 
     rv32ima.machine.tailscale.enable = true;
+
+    rv32ima.services.cratehound = {
+      enable = true;
+      secretsFile = ../../../modules/nixos/services/pawpatch/soularr/secrets.yaml;
+      tailscaleServiceName = "pawpatch-cratehound";
+    };
 
     # luks w/o tpm2 or initrd ssh yet, so a reboot hangs at the password prompt. it still
     # switches on its own and logs "reboot pending", reboot it by hand for now

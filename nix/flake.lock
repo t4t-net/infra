@@ -65,6 +65,21 @@
     },
     "crane": {
       "locked": {
+        "lastModified": 1797626930,
+        "narHash": "sha256-nyuiKlVSUR0uSPxoChkjRiOyr9zib9OAqIDFeCLYntU=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "d34be037e76a38deabf3b0e5605781e667f806f0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
+    "crane_2": {
+      "locked": {
         "lastModified": 1763938834,
         "narHash": "sha256-j8iB0Yr4zAvQLueCZ5abxfk6fnG/SJ5JnGUziETjwfg=",
         "owner": "ipetkov",
@@ -75,6 +90,30 @@
       "original": {
         "owner": "ipetkov",
         "repo": "crane",
+        "type": "github"
+      }
+    },
+    "cratehound": {
+      "inputs": {
+        "crane": "crane",
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "nixpkgs": [
+          "nixpkgs-unstable"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798495321,
+        "narHash": "sha256-TIp0T/2EwsTbB+0lPbniw2mGnPdX1z89D/SEpqWJZeI=",
+        "owner": "rv32ima",
+        "repo": "cratehound",
+        "rev": "27c9d9a0740660945cb12527b47a4e9ee200cf7b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "rv32ima",
+        "repo": "cratehound",
         "type": "github"
       }
     },
@@ -391,7 +430,7 @@
     },
     "lanzaboote": {
       "inputs": {
-        "crane": "crane",
+        "crane": "crane_2",
         "nixpkgs": [
           "nixpkgs"
         ],
@@ -756,6 +795,7 @@
       "inputs": {
         "colmena": "colmena",
         "copyparty": "copyparty",
+        "cratehound": "cratehound",
         "darwin-ssh-askpass": "darwin-ssh-askpass",
         "disko": "disko",
         "dotfiles": "dotfiles",

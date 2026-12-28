@@ -28,7 +28,7 @@
     (self.lib.nixosModule "nixos/services/tailscale")
     (self.lib.nixosModule "nixos/services/nzbget")
     (self.lib.nixosModule "nixos/services/copyparty")
-    (self.lib.nixosModule "nixos/services/soularr")
+    (self.lib.nixosModule "nixos/services/cratehound")
     (self.lib.nixosModule "nixos/services/nocturne-recorder")
     (self.lib.nixosModule "nixos/services/nocturne-brain")
 
@@ -76,6 +76,11 @@
     networking.hostId = "a41ae525";
 
     rv32ima.machine.tailscale.enable = true;
+
+    rv32ima.services.cratehound = {
+      enable = true;
+      secretsFile = ../../../modules/nixos/services/soularr/secrets.yaml;
+    };
 
     # luks w/o tpm2 or initrd ssh yet, so a reboot hangs at the password prompt. it still
     # switches on its own and logs "reboot pending", reboot it by hand for now

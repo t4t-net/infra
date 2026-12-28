@@ -86,6 +86,11 @@
       url = "github:rv32ima/nocturne";
       flake = false;
     };
+    cratehound = {
+      url = "github:rv32ima/cratehound";
+      inputs.nixpkgs.follows = "nixpkgs-unstable";
+      inputs.flake-utils.follows = "flake-utils";
+    };
     hermes-agent.url = "github:NousResearch/hermes-agent/v0.22.5";
     # prebuilt release binary patched against its own nixpkgs (pam runpath etc), so no follows
     rex.url = "https://pkgs.superlogical.com/rex/nix/preview.tar.gz";

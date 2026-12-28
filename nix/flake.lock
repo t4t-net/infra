@@ -104,11 +104,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798497049,
-        "narHash": "sha256-VvmZPFzP19nKyjyWpXRiNLIfi5SbXKB7s8my/wYsw6Y=",
+        "lastModified": 1798497238,
+        "narHash": "sha256-MWbUgOZ9ypAMsytl3Eex5hbvPBC5aFuAtICipiN2L7s=",
         "owner": "rv32ima",
         "repo": "cratehound",
-        "rev": "1228352cfe5c973cad3f6d7524c5ed37a8c1344d",
+        "rev": "6351037617e3b07789e7a33c4660d8071d604892",
         "type": "github"
       },
       "original": {

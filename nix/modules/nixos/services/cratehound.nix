@@ -118,7 +118,13 @@ in
           download_dir = cfg.tidalDownloadDir;
           quality = "high";
           country_code = "US";
-          min_search_interval_secs = 5;
+          min_search_interval_secs = 30;
+          jitter_secs = 15;
+          max_downloads_per_hour = 20;
+          max_downloads_per_day = 150;
+          max_concurrent_downloads = 1;
+          circuit_breaker_failures = 3;
+          circuit_breaker_cooldown_secs = 1800;
           min_match_score = 0.80;
         };
         rate_limit = {

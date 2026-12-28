@@ -31,6 +31,12 @@ python3Packages.buildPythonApplication {
     hash = "sha256-Shud5ph1EA5rgbfrkBASKSMLY4h9HxcQpzO8AGlEbok=";
   };
 
+  # oskvr37/tiddl#451: send immersiveaudio=false when Atmos filter is none
+  # so Tidal returns stereo FLAC instead of Atmos for dual-format tracks.
+  patches = [
+    ./tiddl-immersiveaudio.patch
+  ];
+
   postFixup = ''
     mv $out/bin/tiddl $out/bin/.tiddl
     makeWrapper $out/bin/.tiddl $out/bin/tiddl --prefix PATH : ${lib.makeBinPath [ ffmpeg ]}

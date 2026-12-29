@@ -172,12 +172,12 @@ in
           identity_cookie_file = cfg.bandcampCookieFile;
         };
         rate_limit = {
-          min_search_interval_secs = 45;
-          jitter_secs = 15;
-          max_searches_per_hour = 40;
-          max_searches_per_day = 400;
+          min_search_interval_secs = 150;
+          jitter_secs = 60;
+          max_searches_per_hour = 15;
+          max_searches_per_day = 200;
           circuit_breaker_failures = 3;
-          circuit_breaker_cooldown_secs = 900;
+          circuit_breaker_cooldown_secs = 1800;
           backoff_hours = [
             24
             72

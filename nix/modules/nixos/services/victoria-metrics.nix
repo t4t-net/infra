@@ -12,7 +12,7 @@
           static_configs = [
             {
               targets = [
-                "http://sisterhood.tail09d5b.ts.net:9753"
+                "peer2peer.tail09d5b.ts.net:9753"
               ];
             }
           ];

@@ -1,0 +1,117 @@
+{
+  config,
+  self,
+  ...
+}:
+{
+  imports = [
+    (self.lib.nixosModule "nixos/digitalocean-image")
+    (self.lib.nixosModule "nixos/home-manager")
+    (self.lib.nixosModule "nixos/update-dotfiles")
+    (self.lib.nixosModule "nixos/machine-certificate")
+    (self.lib.nixosModule "nixos/impermanence")
+    (self.lib.nixosModule "nixos/backup")
+    (self.lib.nixosModule "nixos/services/tailscale")
+    (self.lib.nixosModule "nixos/services/grafana")
+    (self.lib.nixosModule "nixos/services/victoria-metrics")
+    (self.lib.nixosModule "nixos/services/tailscalesd")
+    (self.lib.nixosModule "nixos/services/tsidp")
+
+    (self.lib.nixosModule "users/root")
+    (self.lib.nixosModule "users/ellie")
+  ];
+
+  config = {
+    boot.initrd.availableKernelModules = [
+      "ahci"
+      "xhci_pci"
+      "megaraid_sas"
+      "usbhid"
+      "usb_storage"
+      "sd_mod"
+      "sr_mod"
+    ];
+    boot.initrd.kernelModules = [ ];
+    boot.kernelModules = [ ];
+    boot.extraModulePackages = [ ];
+
+    # head -c4 /dev/urandom | od -A none -t x4
+    networking.hostId = "9cb2e809";
+
+    rv32ima.machine.tailscale.enable = true;
+
+    # no luks on th droplet, so it can reboot for kernels on its own
+    rv32ima.machine.hydraDeploy = {
+      enable = true;
+      source = "zoomies";
+      allowReboot = true;
+      rebootWindow = {
+        lower = "05:00";
+        upper = "06:00";
+      };
+    };
+
+    # zoomies deploys land often on a 50G droplet, so prune old generations weekly
+    nix.gc = {
+      automatic = true;
+      dates = "weekly";
+      options = "--delete-older-than 14d";
+    };
+    nix.settings = {
+      min-free = 2 * 1024 * 1024 * 1024;
+      max-free = 5 * 1024 * 1024 * 1024;
+    };
+
+    # no /persist (or zfs) on a droplet, so back up grafana's pg dump nd tsidp's state dir.
+    # reuses th password from unmusique's restic.yaml (separate repo under restic/monitoring/*)
+    rv32ima.machine.backup = {
+      enable = true;
+      secretsFile = ./secrets/restic.yaml;
+      directories = {
+        "postgresql" = {
+          path = config.services.postgresqlBackup.location;
+          passwordSecret = "services/restic/persist/password";
+          extraConfig.initialize = true;
+        };
+        "tsidp" = {
+          path = "/var/lib/private/tsidp";
+          passwordSecret = "services/restic/persist/password";
+          extraConfig.initialize = true;
+        };
+      };
+    };
+
+    # a live postgres data dir isn't safe to copy without a snapshot, so back up a dump instead.
+    # no timer of its own, th restic unit below pulls it in right before each backup
+    services.postgresqlBackup = {
+      enable = true;
+      databases = [ "grafana" ];
+      startAt = [ ];
+      # restic dedups + compresses on its own, and gzip would defeat th dedup
+      compression = "none";
+    };
+
+    systemd.services."restic-backups-postgresql" = {
+      requires = [ "postgresqlBackup-grafana.service" ];
+      after = [ "postgresqlBackup-grafana.service" ];
+      # th dump is postgres-only, let restic read it without being root
+      serviceConfig.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
+    };
+
+    systemd.services."restic-backups-tsidp" = {
+      serviceConfig.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
+    };
+
+    services.prometheus.exporters.node.enable = true;
+
+    # tailscale only
+    services.openssh.enable = true;
+    services.openssh.openFirewall = false;
+
+    programs.fish.enable = true;
+    programs.fish.useBabelfish = true;
+
+    networking.domain = "sfo.t4t.net";
+    system.primaryUser = "ellie";
+  };
+}

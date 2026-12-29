@@ -89,6 +89,52 @@
       bandcampCookieFile = config.sops.secrets."services/soularr/bandcamp-identity-cookie".path;
     };
 
+    services.samba = {
+      enable = true;
+      openFirewall = false;
+      nmbd.enable = false;
+      winbindd.enable = false;
+      settings = {
+        global = {
+          "server string" = "peer2peer";
+          "server min protocol" = "SMB3";
+          "smb ports" = "445";
+          interfaces = "tailscale0 lo";
+          "bind interfaces only" = "yes";
+          "hosts allow" = "100.64.0.0/10 fd7a:115c:a1e0::/48 127.0.0.1 ::1";
+          "hosts deny" = "0.0.0.0/0";
+          security = "user";
+          "map to guest" = "bad user";
+          "guest account" = "lidarr";
+          "load printers" = "no";
+          "disable spoolss" = "yes";
+          "vfs objects" = "catia fruit streams_xattr";
+          "fruit:metadata" = "stream";
+          "fruit:model" = "MacSamba";
+          "fruit:posix_rename" = "yes";
+          "fruit:veto_appledouble" = "yes";
+          "fruit:nfs_aces" = "no";
+          "fruit:wipe_intentionally_left_blank_rfork" = "yes";
+          "fruit:delete_empty_adfiles" = "yes";
+        };
+        music = {
+          path = "/media/music";
+          browseable = "yes";
+          "read only" = "no";
+          "guest ok" = "yes";
+          "force user" = "lidarr";
+          "force group" = "lidarr";
+          "create mask" = "0664";
+          "directory mask" = "0775";
+        };
+      };
+    };
+
+    systemd.services.samba-smbd = {
+      after = [ "tailscaled.service" ];
+      wants = [ "tailscaled.service" ];
+    };
+
     # luks w/o tpm2 or initrd ssh yet, so a reboot hangs at the password prompt. it still
     # switches on its own and logs "reboot pending", reboot it by hand for now
     rv32ima.machine.hydraDeploy = {

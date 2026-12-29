@@ -63,7 +63,8 @@ let
       store_uri = "s3://rv32ima-nix-store?secret-key=${
         config.sops.secrets."zoomies/nix-signing-key".path
       }&endpoint=359f72dd5610ef51b6f186e0818ab188.r2.cloudflarestorage.com&region=auto&compression=zstd";
-      # fix auto-sizes its workers nd paces its own heap; no --gc-budget so it doesnt thrash GC
+      # 16G soft GC cap (matches old 4x4G nix-eval-jobs budget); keeps fix from swapping on 62G box
+      eval_max_memory_mb = 16384;
       discord_webhook_file =
         if cfg.discord.enable then config.sops.secrets."zoomies/discord-webhook".path else null;
       public_url = cfg.publicUrl;
@@ -171,8 +172,6 @@ in
         # progress lines otherwise sit in python's buffer until exit nd th journal looks frozen
         PYTHONUNBUFFERED = "1";
         XDG_CACHE_HOME = "/var/cache/zoomies";
-        # Type=oneshot kills leftover children on exit, so write th incremental heap image b4 returning
-        FIX_INC_SYNC_SAVE = "1";
       };
       serviceConfig = {
         Type = "oneshot";

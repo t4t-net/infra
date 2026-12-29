@@ -70,11 +70,9 @@ a systemd timer on psychoboost (every ~2 min) runs `zoomies run`:
    nothing inbound, nd 1-2 min is as fast as hydra is today.)
 2. new commit → new run id = last id + 1, stored in `state/last-id`. every run gets a dir
    `runs/<id>/` w `run.json` (commit, start/end, per-job results) as it goes.
-3. eval: shallow-fetch `<rev>` into a fixed checkout dir (`state/checkout`) nd run
-   `fix eval --incremental --read-write-mode --strict --json` w a parallel `builtins.mapAttrs`
-   walker on `path:<checkout>/nix`. keeping th checkout path fixed lets `--incremental` reuse th
-   same heap image across commits nd only re-eval changed files; 1 broken job is caught by
-   `builtins.tryEval` nd re-evaluated alone 4 its stderr trace.
+3. eval: shallow-fetch `<rev>` into `state/checkout` nd run `fix eval --read-write-mode --strict --json`
+   w a parallel `builtins.mapAttrs` walker on `path:<checkout>?dir=nix` nd a `--gc-budget` cap (16G).
+   1 broken job is caught by `builtins.tryEval` nd re-evaluated alone 4 its stderr trace.
 4. build: `nix build --keep-going` on th drvs. a job's result is th exit status of its own drv.
 5. upload: `nix copy --to <store uri w secret-key>` per successful job. signing happens here,
    same as hydra's `store_uri` today.

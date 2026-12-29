@@ -83,10 +83,10 @@ class TickTest(unittest.TestCase):
                          {"status": "ok", "drv": job("nixos.iris")["drv"], "path": job("nixos.iris")["out"], "log": None})
         self.assertEqual((self.state / "state" / "last-rev").read_text().strip(), REV1)
         self.assertEqual(Path.readlink(self.state / "gcroots" / "nixos.iris"), Path(job("nixos.iris")["out"]))
-        # eval flags + stable local checkout path 4 incremental heap reuse
+        # eval flags + local checkout path
         ev = next(c for c in calls if c[:2] == ["fix", "eval"])
-        self.assertIn("--incremental", ev)
         self.assertIn("--read-write-mode", ev)
+        self.assertIn("--gc-budget", ev)
         self.assertIn(f"path:{self.state / 'state' / 'checkout'}?dir=nix", ev[ev.index("-E") + 1])
         # 1 discord ping w th link
         self.assertEqual(len(self.posts), 1)

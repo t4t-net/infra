@@ -38,6 +38,7 @@
 
   nix.settings.trusted-public-keys = [
     "cache.t4t.net-1:7NimrD/skv9tL7c3UjgwMxpup/RNcvzd7yrH0QNnlF0="
+    "cache.t4t.net-2:hVEPAL1c8rOWJ/Nvh265pkwu7AWcLKxeQbZUPX0MFRE="
   ];
 
   nixpkgs.overlays = builtins.attrValues self.overlays;

@@ -22,7 +22,6 @@ def load_config(path):
     cfg.setdefault("branch", "main")
     cfg.setdefault("flake_dir", "")
     cfg.setdefault("flake_attr", "hydraJobs")
-    cfg.setdefault("eval_workers", 4)
     cfg.setdefault("eval_max_memory_mb", 4096)
     cfg.setdefault("discord_webhook_file", None)
     cfg.setdefault("public_url", "")
@@ -81,7 +80,7 @@ def tail(text, n=LOG_TAIL_LINES):
     return "\n".join((text or "").splitlines()[-n:])
 
 
-def flake_ref(repo, branch, rev, flake_dir, attr):
+def flake_url(repo, branch, rev, flake_dir):
     if repo.startswith("/"):
         base = "git+file://" + repo
     elif "://" in repo and not repo.startswith("git+"):
@@ -90,7 +89,66 @@ def flake_ref(repo, branch, rev, flake_dir, attr):
         base = repo
     # ref= too, else nix only fetches th default branch nd cant find a rev tht lives elsewhere
     q = f"ref={branch}&rev={rev}" + (f"&dir={flake_dir}" if flake_dir else "")
-    return f"{base}?{q}#{attr}"
+    return f"{base}?{q}"
+
+
+def flake_ref(repo, branch, rev, flake_dir, attr):
+    return f"{flake_url(repo, branch, rev, flake_dir)}#{attr}"
+
+
+def nix_str(s):
+    return json.dumps(s).replace("${", "\\${")
+
+
+def eval_expr(url, attr):
+    """walk th flake attr recursively (like nix-eval-jobs --force-recurse), catching per-job
+    throw/assert errors w builtins.tryEval so 1 broken job doesnt sink th rest"""
+    parts = " ".join(nix_str(p) for p in attr.split("."))
+    return f"""let
+  root = builtins.foldl' (s: k: s.${{k}}) (builtins.getFlake {nix_str(url)}) [ {parts} ];
+  walk = prefix: val:
+    let
+      tried = builtins.tryEval (
+        if builtins.isAttrs val then
+          if (val.type or null) == "derivation" then
+            let
+              drv = val.drvPath;
+              outs = builtins.listToAttrs (map (o: {{ name = o; value = val.${{o}}.outPath; }}) (val.outputs or [ "out" ]));
+            in
+            builtins.seq drv (builtins.deepSeq outs {{ _leaf = true; drvPath = drv; outputs = outs; }})
+          else
+            {{ _leaf = false; attrs = builtins.attrNames val; }}
+        else
+          {{ _skip = true; }}
+      );
+    in
+    if !tried.success then
+      if prefix == "" then {{}} else {{ ${{prefix}} = {{ error = true; }}; }}
+    else if tried.value._skip or false then
+      {{}}
+    else if tried.value._leaf or false then
+      {{ ${{prefix}} = {{ drvPath = tried.value.drvPath; outputs = tried.value.outputs; }}; }}
+    else
+      builtins.foldl' (acc: k:
+        let
+          p = if prefix == "" then k else "${{prefix}}.${{k}}";
+          child = builtins.tryEval val.${{k}};
+        in
+        if !child.success then
+          acc // {{ ${{p}} = {{ error = true; }}; }}
+        else
+          acc // (walk p child.value)
+      ) {{}} tried.value.attrs;
+in
+walk "" root"""
+
+
+def eval_error_detail(run, url, attr, job):
+    """builtins.tryEval hides th error message, so re-eval just th failed job 2 get its trace"""
+    parts = " ".join(nix_str(p) for p in attr.split(".") + job.split("."))
+    expr = f"(builtins.foldl' (s: k: s.${{k}}) (builtins.getFlake {nix_str(url)}) [ {parts} ]).drvPath"
+    p = run(["fix", "eval", "--read-write-mode", "--no-progress", "--no-color", "-E", expr])
+    return (p.stderr or p.stdout).strip() or f"fix eval failed for {job} (exit {p.returncode})"
 
 
 # --- pipeline steps ---
@@ -106,36 +164,34 @@ def ls_remote(run, repo, branch):
     raise RuntimeError(f"branch {branch} not found in {repo}")
 
 
-def evaluate(run, cfg, rev, roots_dir):
-    """nix-eval-jobs streams 1 json line per job, so 1 broken job is just an error 4 tht job.
-    returns (jobs, eval_rc, eval_stderr) where jobs = {attr: {"drv", "outputs"} or {"error"}}"""
-    argv = ["nix-eval-jobs",
-            "--flake", flake_ref(cfg["repo"], cfg["branch"], rev, cfg["flake_dir"], cfg["flake_attr"]),
-            "--workers", str(cfg["eval_workers"]),
-            "--max-memory-size", str(cfg["eval_max_memory_mb"]),
-            # hydraJobs is plain nested attrsets w no recurseForDerivations
-            "--force-recurse",
-            # roots so th drvs cant get gc'd between eval nd build
-            "--gc-roots-dir", str(roots_dir)]
+def evaluate(run, cfg, rev):
+    """evaluate all jobs in 1 parallel fix eval; returns (jobs, eval_rc, eval_stderr)
+    where jobs = {attr: {"drv", "outputs"} or {"error"}}"""
+    url = flake_url(cfg["repo"], cfg["branch"], rev, cfg["flake_dir"])
+    argv = ["fix", "eval", "--read-write-mode", "--strict", "--json", "--no-progress", "--no-color"]
+    if cfg.get("eval_max_memory_mb"):
+        argv += ["--gc-budget", f"{cfg['eval_max_memory_mb']}m"]
+    argv += ["-E", eval_expr(url, cfg["flake_attr"])]
     p = run(argv)
+    if p.returncode != 0:
+        return {}, p.returncode, p.stderr
+    try:
+        raw = json.loads(p.stdout)
+    except json.JSONDecodeError as e:
+        return {}, 1, f"fix eval returned invalid json: {e}\n{p.stderr}"
+    if not isinstance(raw, dict):
+        return {}, 1, f"fix eval returned non-object json\n{p.stderr}"
     jobs = {}
-    for line in p.stdout.splitlines():
-        line = line.strip()
-        if not line.startswith("{"):
-            continue
-        try:
-            j = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        attr = j.get("attr")
-        if not attr:
+    for attr, j in raw.items():
+        if not attr or not isinstance(j, dict):
             continue
         if j.get("error"):
-            jobs[attr] = {"error": j["error"]}
+            err = j["error"] if isinstance(j["error"], str) else eval_error_detail(run, url, cfg["flake_attr"], attr)
+            jobs[attr] = {"error": err}
         elif j.get("drvPath") and j.get("outputs"):
             jobs[attr] = {"drv": j["drvPath"], "outputs": j["outputs"]}
         else:
-            jobs[attr] = {"error": "nix-eval-jobs gave no drvPath/outputs:\n" + line}
+            jobs[attr] = {"error": "fix eval gave no drvPath/outputs:\n" + json.dumps(j)}
     return jobs, p.returncode, p.stderr
 
 
@@ -194,7 +250,7 @@ def render_index(info, has_eval_log):
         path = html.escape(r.get("path") or "")
         rows.append(f"<tr><td>{html.escape(job)}</td><td>{html.escape(r['status'])}</td>"
                     f"<td>{log}</td><td><code>{path}</code></td></tr>")
-    eval_log = '<p><a href="logs/eval.log">nix-eval-jobs stderr</a></p>' if has_eval_log else ""
+    eval_log = '<p><a href="logs/eval.log">fix eval stderr</a></p>' if has_eval_log else ""
     return f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>zoomies run {info['run']}</title></head>
 <body>
@@ -218,7 +274,7 @@ def discord_message(info, public_url, eval_rc, retry):
         return f"zoomies run {info['run']} `{info['rev'][:12]}` crashed, see th journal on psychoboost. {link}"
     msg = f"zoomies run {info['run']} `{info['rev'][:12]}`: {len(ok)} ok, {len(failed)} failed"
     if eval_rc:
-        msg += f" (nix-eval-jobs exited {eval_rc})"
+        msg += f" (fix eval exited {eval_rc})"
     if failed:
         names = ", ".join(failed)
         if len(names) > 1500:
@@ -249,7 +305,7 @@ def prune(runs_dir, keep):
 
 # --- th tick ---
 
-def do_run(cfg, run, now, rid, rev, run_dir, info, write_run, roots_dir):
+def do_run(cfg, run, now, rid, rev, run_dir, info, write_run):
     """eval → build → upload → gc root → publish. fills info["jobs"] w only final statuses,
     so a crash leaves run.json w just th jobs we actually know about"""
     state = Path(cfg["state_dir"])
@@ -270,7 +326,7 @@ def do_run(cfg, run, now, rid, rev, run_dir, info, write_run, roots_dir):
             log = f"logs/{job}.log"
         info["jobs"][job] = {"status": status, "drv": drv, "path": None, "log": log}
 
-    evaluated, eval_rc, eval_err = evaluate(run, cfg, rev, roots_dir)
+    evaluated, eval_rc, eval_err = evaluate(run, cfg, rev)
     lap("eval")
     if eval_rc != 0:
         write_atomic(logs / "eval.log", eval_err)
@@ -378,12 +434,9 @@ def _tick_locked(cfg, run, now, post, state):
         write_json(run_dir / "run.json", info)
 
     write_run()
-    roots_dir = state / "state" / "eval-roots"
-    shutil.rmtree(roots_dir, ignore_errors=True)
-    roots_dir.mkdir(parents=True)
     done = False
     try:
-        eval_rc = do_run(cfg, run, now, rid, rev, run_dir, info, write_run, roots_dir)
+        eval_rc = do_run(cfg, run, now, rid, rev, run_dir, info, write_run)
         info["state"] = "done"
         info["finished_at"] = now()
         write_atomic(run_dir / "index.html", render_index(info, (run_dir / "logs" / "eval.log").exists()))
@@ -395,7 +448,6 @@ def _tick_locked(cfg, run, now, post, state):
             write_atomic(state / "state" / "last-rev", f"{rev}\n")
         done = True
     finally:
-        shutil.rmtree(roots_dir, ignore_errors=True)
         if not done:
             info["state"] = "crashed"
             info["finished_at"] = now()

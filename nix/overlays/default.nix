@@ -2,7 +2,8 @@
 final: prev:
 let
   inherit (prev.stdenv.hostPlatform) system;
-  packagesDir = prev.lib.makeScope (extra: prev.newScope ({ inherit inputs; } // extra)) (
+  fix = inputs.fix.packages.${system}.default;
+  packagesDir = prev.lib.makeScope (extra: prev.newScope ({ inherit inputs fix; } // extra)) (
     self:
     (prev.lib.packagesFromDirectoryRecursive {
       inherit (self) callPackage;
@@ -27,6 +28,7 @@ in
     config.allowUnfree = true;
   };
 
+  inherit fix;
   zig = inputs.zig2nix.packages.${system}.zig-0_16_0;
 
   lib = prev.lib // {

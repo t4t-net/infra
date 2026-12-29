@@ -184,6 +184,21 @@
         "type": "github"
       }
     },
+    "fix": {
+      "locked": {
+        "lastModified": 1797903998,
+        "narHash": "sha256-3Vk621WReHs8ZPjTtwJXZ58PmrnNfEZm9bHU9BhREIQ=",
+        "owner": "psyclyx",
+        "repo": "fix",
+        "rev": "0f5758f5b8fa9e798b7a65f7c6b1955417f4da5d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "psyclyx",
+        "repo": "fix",
+        "type": "github"
+      }
+    },
     "flake-compat": {
       "flake": false,
       "locked": {
@@ -729,11 +744,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798508020,
-        "narHash": "sha256-bWdA3IsU3jFtlY9ogwgQE9VErmP3Fo6lR2SxQncJVzI=",
+        "lastModified": 1798508817,
+        "narHash": "sha256-mazLfO2rx8BX08bP2Oo0px4gAqUtbJUe9LGWpITRgKo=",
         "owner": "rv32ima",
         "repo": "pawsoul",
-        "rev": "c049420e8638b0c97deeee7bff4429368f4b46bb",
+        "rev": "14f037d08712b8b7cf84016f149fa12d43686690",
         "type": "github"
       },
       "original": {
@@ -838,6 +853,7 @@
         "darwin-ssh-askpass": "darwin-ssh-askpass",
         "disko": "disko",
         "dotfiles": "dotfiles",
+        "fix": "fix",
         "flake-parts": "flake-parts",
         "flake-utils": "flake-utils_2",
         "hermes-agent": "hermes-agent",

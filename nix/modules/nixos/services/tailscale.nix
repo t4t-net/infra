@@ -61,6 +61,90 @@
       );
       default = { };
     };
+
+    rv32ima.machine.tailscale.tags = lib.mkOption {
+      type = lib.types.listOf (lib.types.strMatching "tag:.+");
+      default = [ ];
+      example = [
+        "tag:server"
+        "tag:monitoring"
+      ];
+      description = "Tailscale tags to reconcile onto this host (matched by networking.hostName).";
+    };
+
+    rv32ima.machine.tailscale.autoApproveServices = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Automatically add autoApprovers.services entries for each declared tailscale service using this host's tags.";
+    };
+
+    rv32ima.machine.tailscale.policy = {
+      tagOwners = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+        default = { };
+        example = {
+          "tag:monitoring" = [ "autogroup:admin" ];
+        };
+        description = "Tailscale tagOwners entries contributed by this host.";
+      };
+
+      grants = lib.mkOption {
+        type = lib.types.listOf lib.types.attrs;
+        default = [ ];
+        example = [
+          {
+            src = [ "tag:monitoring" ];
+            dst = [ "tag:server" ];
+            ip = [ "tcp:9100" ];
+          }
+        ];
+        description = "Tailscale grants entries contributed by this host.";
+      };
+
+      acls = lib.mkOption {
+        type = lib.types.listOf lib.types.attrs;
+        default = [ ];
+        description = "Legacy Tailscale ACL entries contributed by this host (prefer grants).";
+      };
+
+      ssh = lib.mkOption {
+        type = lib.types.listOf lib.types.attrs;
+        default = [ ];
+        description = "Tailscale SSH rules contributed by this host.";
+      };
+
+      hosts = lib.mkOption {
+        type = lib.types.attrsOf lib.types.str;
+        default = { };
+        description = "Named host/CIDR aliases contributed to the Tailscale policy.";
+      };
+
+      tests = lib.mkOption {
+        type = lib.types.listOf lib.types.attrs;
+        default = [ ];
+        description = "Tailscale policy test assertions contributed by this host.";
+      };
+
+      autoApprovers = {
+        routes = lib.mkOption {
+          type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+          default = { };
+          description = "Tailscale autoApprovers.routes entries contributed by this host.";
+        };
+
+        exitNode = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          description = "Tailscale autoApprovers.exitNode entries contributed by this host.";
+        };
+
+        services = lib.mkOption {
+          type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+          default = { };
+          description = "Tailscale autoApprovers.services entries contributed by this host.";
+        };
+      };
+    };
   };
 
   config = lib.mkIf config.rv32ima.machine.tailscale.enable {

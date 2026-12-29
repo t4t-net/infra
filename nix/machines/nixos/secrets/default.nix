@@ -19,6 +19,7 @@ in
     (self.lib.nixosModule "nixos/impermanence")
     (self.lib.nixosModule "nixos/backup")
     (self.lib.nixosModule "nixos/services/tailscale")
+    (self.lib.nixosModule "nixos/services/tailscale-acl-sync")
     (self.lib.nixosModule "nixos/services/openbao")
 
     (self.lib.nixosModule "users/root")
@@ -42,8 +43,37 @@ in
     # head -c4 /dev/urandom | od -A none -t x4
     networking.hostId = "abdc423d";
 
-    rv32ima.machine.tailscale.enable = true;
+    rv32ima.machine.tailscale = {
+      enable = true;
+      tags = [
+        "tag:bao"
+        "tag:infra"
+      ];
+      policy = {
+        tagOwners = {
+          "tag:bao" = [ "autogroup:admin" ];
+          "tag:infra" = [ "autogroup:admin" ];
+        };
+        grants = [
+          {
+            src = [ "tag:infra" ];
+            dst = [ "tag:bao" ];
+            ip = [ "tcp:443" ];
+          }
+          {
+            src = [ "tag:iris" ];
+            dst = [ "tag:bao" ];
+            ip = [ "tcp:443" ];
+          }
+        ];
+      };
+    };
     rv32ima.secrets.enable = true;
+    # flip dryRun = false once kv/shared/tailscale-acl is populated in bao nd th diff looks right
+    rv32ima.services.tailscaleAclSync = {
+      enable = true;
+      dryRun = true;
+    };
 
     # no luks on th droplet, so it can reboot for kernels on its own
     rv32ima.machine.hydraDeploy = {

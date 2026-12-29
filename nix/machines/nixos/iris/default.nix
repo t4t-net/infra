@@ -34,7 +34,50 @@
     # head -c4 /dev/urandom | od -A none -t x4
     networking.hostId = "9bca2bf7";
 
-    rv32ima.machine.tailscale.enable = true;
+    rv32ima.machine.tailscale = {
+      enable = true;
+      tags = [ "tag:iris" ];
+      policy = {
+        tagOwners."tag:iris" = [ "autogroup:admin" ];
+        # iris reads untrusted discord input, so she gets llm inference, bao, hydra nd zoomies nd nothing else
+        grants = [
+          {
+            src = [ "tag:iris" ];
+            dst = [ "tag:llm" ];
+            ip = [ "tcp:443" ];
+          }
+          {
+            src = [ "tag:iris" ];
+            dst = [ "tag:hydra" ];
+            ip = [ "tcp:443" ];
+          }
+          {
+            src = [ "tag:iris" ];
+            dst = [ "tag:zoomies" ];
+            ip = [ "tcp:443" ];
+          }
+        ];
+        tests = [
+          {
+            src = "tag:iris";
+            accept = [
+              "tag:llm:443"
+              "tag:hydra:443"
+            ];
+            deny = [
+              "experimental-skin:22"
+              "experimental-skin:9100"
+              "100.94.133.98:22" # peer2peer
+              "100.115.168.56:22" # psychoboost
+              "100.122.142.89:443" # pawpatch
+              "100.93.234.52:22" # cert-authority
+              "100.78.41.86:9100" # ghostholding
+              "100.91.104.17:22" # infohazard
+            ];
+          }
+        ];
+      };
+    };
     rv32ima.secrets = {
       enable = true;
       authMethod = "approle";

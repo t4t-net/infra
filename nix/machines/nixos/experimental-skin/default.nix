@@ -131,7 +131,43 @@
       '')
     ];
 
-    rv32ima.machine.tailscale.enable = true;
+    rv32ima.machine.tailscale = {
+      enable = true;
+      tags = [ "tag:llm" ];
+      policy = {
+        tagOwners."tag:llm" = [ "autogroup:admin" ];
+        hosts."experimental-skin" = "100.123.106.62";
+        # th llama box reads whatever iris sends it, so it only gets hydra + zoomies 4 deploys
+        grants = [
+          {
+            src = [ "tag:llm" ];
+            dst = [ "tag:hydra" ];
+            ip = [ "tcp:443" ];
+          }
+          {
+            src = [ "tag:llm" ];
+            dst = [ "tag:zoomies" ];
+            ip = [ "tcp:443" ];
+          }
+        ];
+        tests = [
+          {
+            src = "tag:llm";
+            accept = [ "tag:hydra:443" ];
+            deny = [
+              "100.94.133.98:22" # peer2peer
+              "100.115.168.56:22" # psychoboost
+              "100.122.142.89:22" # pawpatch
+              "100.122.142.89:443" # pawpatch
+              "100.93.234.52:22" # cert-authority
+              "100.93.234.52:9100" # cert-authority
+              "100.78.41.86:22" # ghostholding
+              "100.91.104.17:22" # infohazard
+            ];
+          }
+        ];
+      };
+    };
 
     # luks unlocks itself from th tpm2, so it can reboot for kernels on its own
     rv32ima.machine.hydraDeploy = {

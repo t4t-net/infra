@@ -56,7 +56,35 @@
     # head -c4 /dev/urandom | od -A none -t x4
     networking.hostId = "6c0d5ca5";
 
-    rv32ima.machine.tailscale.enable = true;
+    rv32ima.machine.tailscale = {
+      enable = true;
+      tags = [
+        "tag:auto-deploy"
+        "tag:infra"
+        "tag:nix-builder"
+      ];
+      policy = {
+        tagOwners = {
+          "tag:auto-deploy" = [ "autogroup:admin" ];
+          "tag:hydra" = [ "autogroup:admin" ];
+          "tag:infra" = [ "autogroup:admin" ];
+          "tag:nix-builder" = [ "autogroup:admin" ];
+          "tag:zoomies" = [ "autogroup:admin" ];
+        };
+        grants = [
+          {
+            src = [ "tag:infra" ];
+            dst = [ "tag:hydra" ];
+            ip = [ "tcp:443" ];
+          }
+          {
+            src = [ "tag:infra" ];
+            dst = [ "tag:zoomies" ];
+            ip = [ "tcp:443" ];
+          }
+        ];
+      };
+    };
     rv32ima.secrets.enable = true;
 
     # runs next 2 hydra til th fleet moves over, both publish th same signed paths 2 th same bucket

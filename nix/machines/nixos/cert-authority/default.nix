@@ -37,7 +37,29 @@
     # head -c4 /dev/urandom | od -A none -t x4
     networking.hostId = "1af5b3bb";
 
-    rv32ima.machine.tailscale.enable = true;
+    rv32ima.machine.tailscale = {
+      enable = true;
+      tags = [
+        "tag:auto-deploy"
+        "tag:ca"
+        "tag:infra"
+      ];
+      policy = {
+        tagOwners = {
+          "tag:auto-deploy" = [ "autogroup:admin" ];
+          "tag:ca" = [ "autogroup:admin" ];
+          "tag:infra" = [ "autogroup:admin" ];
+        };
+        grants = [
+          # CA needs access to port 80 to do ACME HTTP-01 challenges
+          {
+            src = [ "tag:ca" ];
+            dst = [ "*" ];
+            ip = [ "tcp:80" ];
+          }
+        ];
+      };
+    };
     rv32ima.secrets.enable = true;
 
     # no luks on the droplet, so it can reboot for kernels on its own

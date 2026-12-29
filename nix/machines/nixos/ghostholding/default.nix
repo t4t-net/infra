@@ -8,6 +8,7 @@
     (self.lib.nixosModule "nixos/impermanence")
     (self.lib.nixosModule "users/root")
     (self.lib.nixosModule "nixos/machine-certificate")
+    (self.lib.nixosModule "nixos/services/tailscale")
 
     ./network.nix
     ./disk-config.nix
@@ -117,6 +118,12 @@
       "net.ipv6.neigh.default.gc_thresh2" = "8192";
       "net.ipv4.neigh.default.gc_thresh3" = "8192";
       "net.ipv6.neigh.default.gc_thresh3" = "8192";
+    };
+
+    # userspace tailscale below, so leave rv32ima.machine.tailscale.enable = false nd just declare tags
+    rv32ima.machine.tailscale = {
+      tags = [ "tag:infra" ];
+      policy.tagOwners."tag:infra" = [ "autogroup:admin" ];
     };
 
     services.tailscale.enable = true;

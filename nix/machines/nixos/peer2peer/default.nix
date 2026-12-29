@@ -75,7 +75,57 @@
     # head -c4 /dev/urandom | od -A none -t x4
     networking.hostId = "a41ae525";
 
-    rv32ima.machine.tailscale.enable = true;
+    rv32ima.machine.tailscale = {
+      enable = true;
+      tags = [
+        "tag:auto-deploy"
+        "tag:infra"
+        "tag:nix-builder"
+      ];
+      policy = {
+        tagOwners = {
+          "tag:auto-deploy" = [ "autogroup:admin" ];
+          "tag:infra" = [ "autogroup:admin" ];
+          "tag:media-services" = [ "autogroup:admin" ];
+          "tag:nix-builder" = [ "autogroup:admin" ];
+          "tag:nocturne" = [ "autogroup:admin" ];
+          "tag:pod4" = [ "autogroup:admin" ];
+        };
+        hosts.peer2peer = "100.94.133.98";
+        grants = [
+          {
+            src = [ "tag:infra" ];
+            dst = [ "tag:nix-builder" ];
+            ip = [ "tcp:22" ];
+          }
+          {
+            src = [ "tag:ci" ];
+            dst = [ "tag:nix-builder" ];
+            ip = [ "tcp:22" ];
+          }
+          {
+            src = [ "tag:ci" ];
+            dst = [ "tag:auto-deploy" ];
+            ip = [ "tcp:22" ];
+          }
+          {
+            src = [ "group:media-access" ];
+            dst = [ "tag:media-services" ];
+            ip = [ "*" ];
+          }
+          {
+            src = [ "group:nocturne-access" ];
+            dst = [ "tag:nocturne" ];
+            ip = [ "*" ];
+          }
+          {
+            src = [ "peer2peer" ];
+            dst = [ "tag:pod4" ];
+            ip = [ "tcp:3000" ];
+          }
+        ];
+      };
+    };
     rv32ima.secrets.enable = true;
 
     rv32ima.secrets.templates."cratehound/bandcamp-identity-cookie" = {

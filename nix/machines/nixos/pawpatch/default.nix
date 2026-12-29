@@ -67,7 +67,22 @@
     # head -c4 /dev/urandom | od -A none -t x4
     networking.hostId = "93db2077";
 
-    rv32ima.machine.tailscale.enable = true;
+    rv32ima.machine.tailscale = {
+      enable = true;
+      tags = [
+        "tag:auto-deploy"
+        "tag:infra"
+        "tag:pawpatch"
+      ];
+      policy = {
+        tagOwners = {
+          "tag:auto-deploy" = [ "autogroup:admin" ];
+          "tag:infra" = [ "autogroup:admin" ];
+          "tag:pawpatch" = [ "autogroup:admin" ];
+        };
+        hosts.pawpatch = "100.122.142.89";
+      };
+    };
     rv32ima.secrets.enable = true;
 
     rv32ima.secrets.templates."cratehound/bandcamp-identity-cookie" = {

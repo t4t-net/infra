@@ -38,7 +38,31 @@
     # head -c4 /dev/urandom | od -A none -t x4
     networking.hostId = "9cb2e809";
 
-    rv32ima.machine.tailscale.enable = true;
+    rv32ima.machine.tailscale = {
+      enable = true;
+      tags = [ "tag:infra" ];
+      policy = {
+        tagOwners = {
+          "tag:grafana" = [ "autogroup:admin" ];
+          "tag:idp" = [ "autogroup:admin" ];
+          "tag:infra" = [ "autogroup:admin" ];
+        };
+        grants = [
+          # tsidp runs here nd everyone on th tailnet needs 2 reach it
+          {
+            src = [ "*" ];
+            dst = [ "tag:idp" ];
+            ip = [ "*" ];
+          }
+          # node_exporter scraping
+          {
+            src = [ "tag:infra" ];
+            dst = [ "*" ];
+            ip = [ "tcp:9100" ];
+          }
+        ];
+      };
+    };
     rv32ima.secrets.enable = true;
 
     # no luks on th droplet, so it can reboot for kernels on its own

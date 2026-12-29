@@ -265,6 +265,8 @@
                 machines = import ./vars/machines.nix inputs;
               };
 
+              tailscaleDesired = (import ./lib/tailscalePolicy.nix { inherit lib; }) self.nixosConfigurations;
+
               machineAsBuilder =
                 machineName:
                 let
@@ -360,7 +362,11 @@
               inherit (pkgs) rv32ima;
             };
 
-            packages = pkgs.lib.optionalAttrs (system == "aarch64-darwin") {
+            packages = {
+              inherit (pkgs.rv32ima) tailscale-acl-sync;
+              tailscale-desired-json = (pkgs.formats.json { }).generate "tailscale-desired.json" self.lib.tailscaleDesired;
+            }
+            // pkgs.lib.optionalAttrs (system == "aarch64-darwin") {
               inherit (pkgs.rv32ima) luna-vm;
             };
 

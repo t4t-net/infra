@@ -196,8 +196,9 @@ def evaluate(run, cfg, rev, checkout_dir):
     rc, err = sync_checkout(run, cfg["repo"], rev, checkout_dir)
     if rc != 0:
         return {}, rc, err
-    flake_path = Path(checkout_dir) / cfg["flake_dir"] if cfg["flake_dir"] else Path(checkout_dir)
-    url = f"path:{flake_path}"
+    # keep th repo root (not just flake_dir) as th flake root via ?dir=, cuz modules like
+    # nix/modules/nixos/base.nix reference sibling dirs like ../../../certificates/ssh-user-ca.pub
+    url = f"path:{checkout_dir}?dir={cfg['flake_dir']}" if cfg["flake_dir"] else f"path:{checkout_dir}"
     argv = ["fix", "eval", "--incremental", "--read-write-mode", "--strict", "--json", "--no-progress", "--no-color"]
     if cfg.get("eval_max_memory_mb"):
         argv += ["--gc-budget", f"{cfg['eval_max_memory_mb']}m"]

@@ -87,7 +87,7 @@ class TickTest(unittest.TestCase):
         ev = next(c for c in calls if c[:2] == ["fix", "eval"])
         self.assertIn("--incremental", ev)
         self.assertIn("--read-write-mode", ev)
-        self.assertIn(f"path:{self.state / 'state' / 'checkout' / 'nix'}", ev[ev.index("-E") + 1])
+        self.assertIn(f"path:{self.state / 'state' / 'checkout'}?dir=nix", ev[ev.index("-E") + 1])
         # 1 discord ping w th link
         self.assertEqual(len(self.posts), 1)
         msg = json.loads(self.posts[0][1])["content"]

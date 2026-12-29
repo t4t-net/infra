@@ -2,10 +2,10 @@
   lib,
   python3Packages,
   makeWrapper,
-  fix,
+  nix-eval-jobs,
   git,
 }:
-# a tiny ci 2 replace hydra: poll main, fix eval, build, nix copy 2 th cache, publish
+# a tiny ci 2 replace hydra: poll main, nix-eval-jobs, build, nix copy 2 th cache, publish
 # latest/<job>.json as static files. see DESIGN.md 4 th contract. stdlib only
 python3Packages.buildPythonApplication {
   pname = "zoomies";
@@ -41,7 +41,7 @@ python3Packages.buildPythonApplication {
     makeWrapper $out/libexec/zoomies/zoomies.py $out/bin/zoomies \
       --prefix PATH : ${
         lib.makeBinPath [
-          fix
+          nix-eval-jobs
           git
         ]
       }

@@ -34,23 +34,15 @@ def fake_world(rev, jobs, crash_on=None, eval_rc=0):
             raise Boom(" ".join(argv))
         if argv[:2] == ["git", "ls-remote"]:
             return done(argv, out=f"{world['rev']}\trefs/heads/main\n")
-        if argv[:2] == ["fix", "eval"]:
-            if "--json" in argv:
-                rc = world["eval_rc"]
-                if rc != 0:
-                    return done(argv, rc=rc, out="", err="eval stderr")
-                out = {}
-                for j in world["jobs"]:
-                    if j["eval_error"]:
-                        out[j["name"]] = {"error": True}
-                    else:
-                        out[j["name"]] = {"drvPath": j["drv"], "outputs": {"out": j["out"]}}
-                return done(argv, rc=0, out=json.dumps(out) + "\n")
-            expr = argv[argv.index("-E") + 1]
+        if argv[0] == "nix-eval-jobs":
+            lines = ["warning: some noise"]
             for j in world["jobs"]:
-                if j["eval_error"] and all(json.dumps(p) in expr for p in j["name"].split(".")):
-                    return done(argv, rc=1, err=j["eval_error"])
-            return done(argv, rc=1, err="unknown job error")
+                if j["eval_error"]:
+                    lines.append(json.dumps({"attr": j["name"], "error": j["eval_error"]}))
+                else:
+                    lines.append(json.dumps({"attr": j["name"], "drvPath": j["drv"], "outputs": {"out": j["out"]}}))
+            rc = world["eval_rc"]
+            return done(argv, rc=rc, out="\n".join(lines) + "\n", err="eval stderr" if rc else "")
         if argv[:2] == ["nix", "build"]:
             for j in world["jobs"]:
                 if f"{j['drv']}^*" in argv and j["build_ok"]:

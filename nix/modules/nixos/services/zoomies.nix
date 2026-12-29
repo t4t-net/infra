@@ -63,9 +63,8 @@ let
       store_uri = "s3://rv32ima-nix-store?secret-key=${
         config.sops.secrets."zoomies/nix-signing-key".path
       }&endpoint=359f72dd5610ef51b6f186e0818ab188.r2.cloudflarestorage.com&region=auto&compression=zstd";
-      # cap workers: fix's zig SmpAllocator segfaults on psychoboost's 128-thread EPYC at default width
-      eval_workers = 8;
-      # soft GC heap limit 4 fix; fits in wat th nix-daemon's MemoryHigh leaves over
+      # same as hydra: 4 x 4G fits in wat th nix-daemon's MemoryHigh leaves over
+      eval_workers = 4;
       eval_max_memory_mb = 4096;
       discord_webhook_file =
         if cfg.discord.enable then config.sops.secrets."zoomies/discord-webhook".path else null;
@@ -168,7 +167,7 @@ in
       path = [
         config.nix.package
         pkgs.git
-        pkgs.fix
+        pkgs.nix-eval-jobs
       ];
       environment = {
         # progress lines otherwise sit in python's buffer until exit nd th journal looks frozen

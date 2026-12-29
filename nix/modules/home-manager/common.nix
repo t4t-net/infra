@@ -7,9 +7,19 @@
 }:
 {
   home-manager.users."${config.system.primaryUser}" = { config, ... }: {
+    imports = [
+      inputs.fix.homeManagerModules.fix
+    ];
+
     programs = {
       home-manager.enable = true;
       zsh.enable = true;
+
+      fix = {
+        enable = true;
+        # use inputs.fix's own build (zig 0.17.1) instead of callPackage against our overlay's zig
+        package = pkgs.fix;
+      };
 
       starship = {
         enable = true;

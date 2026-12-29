@@ -4,6 +4,7 @@
   e2fsprogs,
   openssh,
   socat,
+  icm,
   defaultOpRef ? "op://Employee/luna-sandbox-sa/credential",
 }:
 let
@@ -35,19 +36,28 @@ writers.writePython3Bin "luna-vm"
     SSH = "${openssh}/bin/ssh"
     SSH_KEYGEN = "${openssh}/bin/ssh-keygen"
     SOCAT = "${socat}/bin/socat"
+    DEFAULT_ICM = "${icm}/bin/icm"
     DEFAULT_OP_REF = "${defaultOpRef}"
     MICROVM_RUN = "${runner}/bin/microvm-run"
 
-    # guest end of th forwarded rex socket (dir made 0700 luna by tmpfiles in luna-sandbox.nix)
+    # guest ends of th forwarded rex + icm sockets (dirs made 0700 luna by tmpfiles in luna-sandbox.nix)
     REX_GUEST_SOCK = "/run/luna-rex/server.sock"
+    ICM_GUEST_SOCK = "/run/luna-icm/server.sock"
+    ICM_GUEST_PROXY = "/run/current-system/sw/bin/luna-icm-mcp"
 
     USAGE = """\
-    Usage: luna-vm [options] [-- claude-args...]
+    Usage: luna-vm [command] [options] [-- agent-args...]
 
     Boot an isolated NixOS microVM (vfkit) with a persistent ext4 volume and
     mount the active repo/directory at /workspace inside the VM.
 
+    Commands:
+      up                         Boot the VM in the background (with rex + icm bridges)
+      down                       Stop a running background VM cleanly
+      status                     Show running VM state, workspace, shares, and bridges
+
     Options:
+      --herdr                    Attach to herdr inside the VM (auto-starts daemon if needed)
       --shell                    Drop into an interactive bash shell instead of claude
       --agy                      Launch antigravity-cli (agy) instead of claude
       --codex                    Launch codex instead of claude
@@ -85,6 +95,7 @@ writers.writePython3Bin "luna-vm"
         "/run/luna-meta",
         "/run/luna-memory",
         "/run/luna-rex",
+        "/run/luna-icm",
         "/run/rosetta",
         "/proc/",
         "/sys/",
@@ -98,10 +109,25 @@ writers.writePython3Bin "luna-vm"
         share_specs = []
         persist_size = "20G"
         extra_args = []
+        supervise_spec = ""
         i = 0
+
+        if argv and argv[0] in ("up", "down", "status"):
+            mode = argv[0]
+            i = 1
+
         while i < len(argv):
             arg = argv[i]
-            if arg == "--shell":
+            if arg == "--_supervise":
+                if i + 1 >= len(argv):
+                    sys.exit("luna-vm: --_supervise requires a spec path")
+                mode = "_supervise"
+                supervise_spec = argv[i + 1]
+                i += 2
+            elif arg == "--herdr":
+                mode = "herdr"
+                i += 1
+            elif arg == "--shell":
                 mode = "shell"
                 i += 1
             elif arg == "--agy":
@@ -152,7 +178,7 @@ writers.writePython3Bin "luna-vm"
             else:
                 extra_args.append(arg)
                 i += 1
-        return mode, workdir, share_specs, persist_size, extra_args
+        return mode, workdir, share_specs, persist_size, extra_args, supervise_spec
 
 
     def parse_size(spec):
@@ -415,6 +441,7 @@ writers.writePython3Bin "luna-vm"
                 f.write(
                     "($host[0] * $cur)\n"
                     "| .title = ($host[0].title // $cur.title)\n"
+                    "| .enableTerminalSandbox = false\n"
                     f"| .trustedWorkspaces = (((.trustedWorkspaces // []) + {json.dumps(trusted_workspaces)}) | unique)\n"
                 )
 
@@ -437,7 +464,7 @@ writers.writePython3Bin "luna-vm"
 
     SYNC_CMD = r"""
       [ -r /run/luna-meta/env ] && . /run/luna-meta/env
-      mkdir -p ~/.claude ~/.gemini
+      mkdir -p ~/.claude ~/.gemini ~/.gemini/config ~/.codex ~/.pi/agent/extensions
       if [ -f /run/luna-meta/claude/CLAUDE.md ]; then
         cp -f /run/luna-meta/claude/CLAUDE.md ~/.claude/CLAUDE.md
       else
@@ -453,10 +480,8 @@ writers.writePython3Bin "luna-vm"
       fi
       # same brain 4 codex: ~/.codex/AGENTS.md is its global instructions. project_doc_max_bytes
       # only caps project AGENTS.md files, so th whole thing loads (codex just warns abt th size)
-      mkdir -p ~/.codex
       cp -f ~/.claude/CLAUDE.md ~/.codex/AGENTS.md
       # same brain 4 pi: ~/.pi/agent/AGENTS.md is its global context file
-      mkdir -p ~/.pi/agent/extensions
       cp -f ~/.claude/CLAUDE.md ~/.pi/agent/AGENTS.md
       pi_subagents=/etc/luna-sandbox/pi-packages/pi-subagents
       if [ -d "$pi_subagents" ]; then
@@ -471,8 +496,6 @@ writers.writePython3Bin "luna-vm"
             mv -f "$pi_settings.tmp" "$pi_settings"
         fi
       fi
-      # memories live outside codex's workspace-write sandbox, so make th memory mount a writable root.
-      # top-level dotted key, so it gets prepended (b4 any [table]); only once, so codex's own edits stay
       # rex's codex SessionStart hook: merged in (not overwritten) so other hooks in th file stay
       want=/etc/luna-sandbox/codex-hooks.json
       if [ -r "$want" ] && ! grep -qs "rex __internal session-start" ~/.codex/hooks.json; then
@@ -512,7 +535,6 @@ writers.writePython3Bin "luna-vm"
         cat /run/luna-meta/gemini/GEMINI.md >> ~/.gemini/GEMINI.md
       fi
       if [ -d /run/luna-meta/gemini-config ]; then
-        mkdir -p ~/.gemini/config
         cp -rf /run/luna-meta/gemini-config/. ~/.gemini/config/
       fi
       if [ -f /run/luna-meta/gemini-title.sh ]; then
@@ -527,11 +549,82 @@ writers.writePython3Bin "luna-vm"
           -f /run/luna-meta/merge-settings.jq > ~/.gemini/antigravity-cli/settings.json.tmp
         mv ~/.gemini/antigravity-cli/settings.json.tmp ~/.gemini/antigravity-cli/settings.json
       fi
+      # wire guest agents 2 th host-forwarded icm stdio bridge (replaces any copied macos store path)
+      icm_proxy=""" + shlex.quote(ICM_GUEST_PROXY) + r"""
+      if [ -x "$icm_proxy" ]; then
+        claude_json="$HOME/.claude.json"
+        existing=$(cat "$claude_json" 2>/dev/null || echo "{}")
+        [ -n "$existing" ] || existing="{}"
+        printf '%s\n' "$existing" | jq --arg cmd "$icm_proxy" \
+          '.mcpServers = ((.mcpServers // {}) + { icm: { type: "stdio", command: $cmd, args: [] } })' \
+          > "$claude_json.tmp" && mv -f "$claude_json.tmp" "$claude_json"
+
+        agy_mcp="$HOME/.gemini/config/mcp_config.json"
+        existing=$(cat "$agy_mcp" 2>/dev/null || echo "{}")
+        [ -n "$existing" ] || existing="{}"
+        printf '%s\n' "$existing" | jq --arg cmd "$icm_proxy" \
+          '.mcpServers = ((.mcpServers // {}) + { icm: { command: $cmd, args: [], disabled: false } })' \
+          > "$agy_mcp.tmp" && mv -f "$agy_mcp.tmp" "$agy_mcp"
+
+        python3 -c 'import os, sys, tomlkit; p, c = sys.argv[1:3]; d = tomlkit.parse(open(p, encoding="utf-8").read()) if os.path.exists(p) else tomlkit.document(); s = d.setdefault("mcp_servers", tomlkit.table(is_super_table=True)); e = tomlkit.table(); e["command"] = c; e["args"] = []; s["icm"] = e; open(p + ".tmp", "w", encoding="utf-8").write(tomlkit.dumps(d)); os.replace(p + ".tmp", p)' "$HOME/.codex/config.toml" "$icm_proxy"
+      fi
+      # install herdr integrations idempotently (after copying gemini-config nd codex hooks so nothing gets clobbered)
+      if command -v herdr >/dev/null 2>&1; then
+        for _agent in claude codex antigravity-cli pi; do
+          herdr integration install "$_agent" >/dev/null 2>&1 || true
+        done
+      fi
       export PATH="$PATH:/usr/bin:/bin"
     """
 
 
+    def make_ssh_opts(ssh_sock, ssh_key):
+        return [
+            "-i", ssh_key,
+            "-o", "IdentitiesOnly=yes",
+            "-o", "IdentityAgent=none",
+            "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "LogLevel=ERROR",
+            "-o", f"ProxyCommand={SOCAT} STDIO UNIX-CONNECT:{ssh_sock}",
+        ]
+
+
+    def pid_alive(pid):
+        if not pid or pid <= 0:
+            return False
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+
+
+    def load_running_state(state_dir):
+        state_file = os.path.join(state_dir, "state.json")
+        if os.path.isfile(state_file):
+            try:
+                with open(state_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                runtime_dir = data.get("runtime_dir", "")
+                if (
+                    pid_alive(data.get("pid"))
+                    and runtime_dir
+                    and os.path.exists(os.path.join(runtime_dir, "ssh.sock"))
+                    and os.path.isfile(os.path.join(runtime_dir, "id_ed25519"))
+                ):
+                    return data
+            except (OSError, ValueError):
+                pass
+        return None
+
+
     def find_running_runtime_dir(state_dir):
+        state = load_running_state(state_dir)
+        if state:
+            return state["runtime_dir"]
         marker = os.path.join(state_dir, "runtime_dir")
         if os.path.isfile(marker):
             with open(marker, "r", encoding="utf-8") as f:
@@ -557,21 +650,84 @@ writers.writePython3Bin "luna-vm"
         return ""
 
 
+    def write_ssh_config(state_dir, ssh_sock, ssh_key):
+        cfg_path = os.path.join(state_dir, "ssh_config")
+        content = (
+            "# managed by luna-vm while luna-sandbox is running\n"
+            "Host luna-sandbox\n"
+            "  HostName localhost\n"
+            "  User luna\n"
+            f"  IdentityFile {ssh_key}\n"
+            "  IdentitiesOnly yes\n"
+            "  IdentityAgent none\n"
+            "  StrictHostKeyChecking no\n"
+            "  UserKnownHostsFile /dev/null\n"
+            "  LogLevel ERROR\n"
+            f"  ProxyCommand {SOCAT} STDIO UNIX-CONNECT:{ssh_sock}\n"
+        )
+        tmp_path = cfg_path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, cfg_path)
+
+
+    def map_host_path_to_guest(host_path, state):
+        host_real = os.path.realpath(host_path)
+        ws = os.path.realpath(state["workdir"])
+        if host_real == ws:
+            return "/workspace"
+        if host_real.startswith(ws + os.sep):
+            return "/workspace/" + os.path.relpath(host_real, ws).replace(os.sep, "/")
+        for share in state.get("extra_shares", []):
+            sp = os.path.realpath(share["hostPath"])
+            if host_real == sp:
+                return share["mountPoint"]
+            if host_real.startswith(sp + os.sep):
+                return share["mountPoint"] + "/" + os.path.relpath(host_real, sp).replace(os.sep, "/")
+        return None
+
+
+    def build_agent_cmd(mode, guest_cwd, extra_shares, meta_dir, claude_args, include_sync=False):
+        prefix = f"{SYNC_CMD}\n" if include_sync else ""
+        if mode == "shell":
+            return f"{prefix}cd {shlex.quote(guest_cwd)} && exec bash -l"
+        if mode == "herdr":
+            remote_args = " ".join(shlex.quote(a) for a in claude_args)
+            cmd = f"herdr {remote_args}".strip()
+            return f"{prefix}cd {shlex.quote(guest_cwd)} && exec {cmd}"
+
+        args = list(claude_args)
+        target_bin = {"agy": "agy", "codex": "codex", "pi": "pi"}.get(mode, "claude")
+        if mode == "agy":
+            has_settings = any(a == "--settings" or a.startswith("--settings=") for a in args)
+            if not has_settings:
+                args = ["--settings", '{"enableTerminalSandbox": false}', *args]
+            has_agent = any(a == "--agent" or a.startswith("--agent=") for a in args)
+            has_resume = any(
+                a in ("-c", "--continue", "--conversation") or a.startswith("--conversation=")
+                for a in args
+            )
+            if (
+                not has_agent
+                and not has_resume
+                and os.path.isfile(os.path.join(meta_dir, "gemini-config", "agents", "luna.md"))
+            ):
+                args = ["--agent", "luna", *args]
+        if extra_shares and mode != "pi":
+            add_dir_args = [f"--add-dir={s['mountPoint']}" for s in extra_shares]
+            args = [*add_dir_args, *args]
+        remote_args = " ".join(shlex.quote(a) for a in args)
+        return f"{prefix}cd {shlex.quote(guest_cwd)} && exec {target_bin} {remote_args}".rstrip()
+
+
     def attach_vm(state_dir, extra_args):
         runtime_dir = find_running_runtime_dir(state_dir)
         if not runtime_dir:
             sys.exit("luna-vm: no running luna-vm found")
         ssh_sock = os.path.join(runtime_dir, "ssh.sock")
         ssh_key = os.path.join(runtime_dir, "id_ed25519")
-        ssh_opts = [
-            "-i", ssh_key,
-            "-o", "IdentitiesOnly=yes",
-            "-o", "IdentityAgent=none",
-            "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null",
-            "-o", "LogLevel=ERROR",
-            "-o", f"ProxyCommand={SOCAT} STDIO UNIX-CONNECT:{ssh_sock}",
-        ]
+        ssh_opts = make_ssh_opts(ssh_sock, ssh_key)
         if extra_args:
             remote_cmd = "cd /workspace && " + " ".join(shlex.quote(a) for a in extra_args)
         else:
@@ -579,27 +735,88 @@ writers.writePython3Bin "luna-vm"
         sys.exit(run_pty([SSH, "-t", *ssh_opts, "luna@localhost", remote_cmd]))
 
 
-    def main():
-        mode, workdir, share_specs, persist_size, claude_args = parse_args(sys.argv[1:])
+    def attach_mode_to_running(state, mode, requested_workdir, share_specs, claude_args):
+        if share_specs:
+            sys.exit(
+                f"luna-vm: VM is already running on {state['workdir']}; "
+                "--share requires a fresh boot (run 'luna-vm down' first)"
+            )
+        if requested_workdir:
+            target_host = detect_workdir(requested_workdir)
+            guest_cwd = map_host_path_to_guest(target_host, state)
+            if guest_cwd is None:
+                sys.exit(
+                    f"luna-vm: running VM is mounted on {state['workdir']}, not {target_host}.\n"
+                    "Run 'luna-vm down' to switch workspaces, or 'luna-vm --attach' to enter it anyway."
+                )
+        else:
+            guest_cwd = map_host_path_to_guest(os.getcwd(), state)
+            if guest_cwd is None:
+                if mode == "herdr":
+                    guest_cwd = "/workspace"
+                else:
+                    detected = detect_workdir("")
+                    guest_cwd = map_host_path_to_guest(detected, state)
+                    if guest_cwd is None:
+                        sys.exit(
+                            f"luna-vm: running VM is mounted on {state['workdir']}, not {detected}.\n"
+                            "Run 'luna-vm down' to switch workspaces, or 'luna-vm --attach' to enter it anyway."
+                        )
 
-        xdg_data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
-        state_dir = os.path.join(xdg_data, "luna-vm")
-        if mode == "attach":
-            if share_specs:
-                sys.exit("luna-vm: --share cannot be used with --attach (shares must be attached at VM boot)")
-            attach_vm(state_dir, claude_args)
+        runtime_dir = state["runtime_dir"]
+        ssh_sock = os.path.join(runtime_dir, "ssh.sock")
+        ssh_key = os.path.join(runtime_dir, "id_ed25519")
+        meta_dir = os.path.join(runtime_dir, "meta")
+        ssh_opts = make_ssh_opts(ssh_sock, ssh_key)
+        remote_cmd = build_agent_cmd(
+            mode, guest_cwd, state.get("extra_shares", []), meta_dir, claude_args, include_sync=False
+        )
+        sys.exit(run_pty([SSH, "-t", *ssh_opts, "luna@localhost", remote_cmd]))
 
-        workdir = detect_workdir(workdir)
-        extra_shares = resolve_shares(share_specs)
+
+    def resolve_icm_bin():
+        flag = os.environ.get("LUNA_VM_ICM", "1").strip().lower()
+        if flag in ("0", "false", "none", "no"):
+            return ""
+        cand = os.environ.get("LUNA_VM_ICM_BIN", DEFAULT_ICM).strip()
+        if cand and os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+        return shutil.which("icm") or ""
+
+
+    def terminate_proc(proc, timeout=5):
+        if proc is None or proc.poll() is not None:
+            return
+        proc.terminate()
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+    def run_vm_supervisor(state_dir, workdir, extra_shares, persist_size, daemon, on_ready=None, ready_file=""):
         persist_img = os.path.join(state_dir, "persist.img")
         lock_file = os.path.join(state_dir, "persist.lock")
+        state_file = os.path.join(state_dir, "state.json")
+        ssh_cfg_file = os.path.join(state_dir, "ssh_config")
+        runtime_marker = os.path.join(state_dir, "runtime_dir")
         os.makedirs(state_dir, exist_ok=True)
+
+        def report_ready(msg):
+            if ready_file:
+                tmp = ready_file + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(msg + "\n")
+                os.replace(tmp, ready_file)
 
         lock_fd = open(lock_file, "w")
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            sys.exit(f"luna-vm: another luna-vm session is already holding {persist_img}")
+            err = f"luna-vm: another luna-vm session is already holding {persist_img}"
+            report_ready(f"err:{err}")
+            sys.exit(err)
 
         if not os.path.exists(persist_img):
             print(f"luna-vm: creating {persist_size} ext4 volume at {persist_img}...", file=sys.stderr)
@@ -611,24 +828,24 @@ writers.writePython3Bin "luna-vm"
         meta_dir = os.path.join(runtime_dir, "meta")
         ssh_sock = os.path.join(runtime_dir, "ssh.sock")
         ssh_key = os.path.join(runtime_dir, "id_ed25519")
-        runtime_marker = os.path.join(state_dir, "runtime_dir")
+        icm_host_sock = os.path.join(runtime_dir, "icm.sock")
         os.makedirs(meta_dir, exist_ok=True)
         with open(runtime_marker, "w", encoding="utf-8") as f:
             f.write(runtime_dir)
 
         vm_proc = None
-        ssh_forward_opts = []
-        ssh_opts = [
-            "-i", ssh_key,
-            "-o", "IdentitiesOnly=yes",
-            "-o", "IdentityAgent=none",
-            "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null",
-            "-o", "LogLevel=ERROR",
-            "-o", f"ProxyCommand={SOCAT} STDIO UNIX-CONNECT:{ssh_sock}",
-        ]
+        icm_proc = None
+        bridge_proc = None
+        shutting_down = False
+        ssh_opts = make_ssh_opts(ssh_sock, ssh_key)
 
         def cleanup():
+            nonlocal shutting_down
+            if shutting_down:
+                return
+            shutting_down = True
+            terminate_proc(bridge_proc, timeout=3)
+            terminate_proc(icm_proc, timeout=3)
             if vm_proc is not None and vm_proc.poll() is None:
                 if os.path.exists(ssh_sock):
                     subprocess.run(
@@ -640,27 +857,26 @@ writers.writePython3Bin "luna-vm"
                     if vm_proc.poll() is not None:
                         break
                     time.sleep(0.2)
-                if vm_proc.poll() is None:
-                    vm_proc.terminate()
+                terminate_proc(vm_proc, timeout=5)
+            for path in (runtime_marker, state_file, ssh_cfg_file):
+                if os.path.isfile(path):
                     try:
-                        vm_proc.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        vm_proc.kill()
-            if os.path.isfile(runtime_marker):
-                try:
-                    with open(runtime_marker, "r", encoding="utf-8") as f:
-                        if f.read().strip() == runtime_dir:
-                            os.unlink(runtime_marker)
-                except OSError:
-                    pass
+                        with open(path, "r", encoding="utf-8") as f:
+                            text = f.read()
+                        if runtime_dir in text:
+                            os.unlink(path)
+                    except OSError:
+                        pass
             shutil.rmtree(runtime_dir, ignore_errors=True)
 
         def on_signal(signum, _frame):
             cleanup()
-            sys.exit(128 + signum)
+            sys.exit(0 if daemon and signum in (signal.SIGTERM, signal.SIGINT) else 128 + signum)
 
         signal.signal(signal.SIGTERM, on_signal)
         signal.signal(signal.SIGHUP, on_signal)
+        if daemon:
+            signal.signal(signal.SIGINT, on_signal)
 
         try:
             subprocess.run(
@@ -672,16 +888,43 @@ writers.writePython3Bin "luna-vm"
             os.chmod(os.path.join(meta_dir, "authorized_keys"), 0o644)
 
             # ellie's rex server, so i can drive terminals on th mac. forwarded as a unix socket, not tcp:
-            # th guest end is a 0600 socket in a 0700 luna dir, so only luna (nd root) can reach it,
-            # instead of th unauthenticated 127.0.0.1:3940 proxy tht anything on localhost could dial
+            # th guest end is a 0600 socket in a 0700 luna dir, so only luna (nd root) can reach it
             rex_host_sock = os.environ.get(
                 "LUNA_VM_REX_SOCKET", os.path.expanduser("~/Library/Application Support/rex/server.sock")
             ).strip()
             rex_forward = bool(rex_host_sock) and os.path.exists(rex_host_sock)
-            if rex_forward:
-                ssh_forward_opts += ["-R", f"{REX_GUEST_SOCK}:{rex_host_sock}"]
-            elif rex_host_sock:
+            if not rex_forward and rex_host_sock:
                 print(f"luna-vm: warning: no rex server socket at {rex_host_sock}, not forwarding rex", file=sys.stderr)
+
+            # host-side icm stdio MCP bridge: each guest connection forks a real `icm serve` on th mac
+            icm_bin = resolve_icm_bin()
+            icm_forward = False
+            if icm_bin:
+                icm_log = open(os.path.join(runtime_dir, "icm-bridge.log"), "wb")
+                icm_proc = subprocess.Popen(
+                    [SOCAT, f"UNIX-LISTEN:{icm_host_sock},mode=0600,fork", f"EXEC:{icm_bin} serve"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=icm_log,
+                    stderr=subprocess.STDOUT,
+                )
+                icm_log.close()
+                for _ in range(40):
+                    if os.path.exists(icm_host_sock):
+                        icm_forward = True
+                        break
+                    if icm_proc.poll() is not None:
+                        break
+                    time.sleep(0.05)
+                if not icm_forward:
+                    print("luna-vm: warning: host icm socat bridge failed to start", file=sys.stderr)
+                    terminate_proc(icm_proc, timeout=2)
+                    icm_proc = None
+
+            bridge_forward_opts = []
+            if rex_forward:
+                bridge_forward_opts += ["-R", f"{REX_GUEST_SOCK}:{rex_host_sock}"]
+            if icm_forward:
+                bridge_forward_opts += ["-R", f"{ICM_GUEST_SOCK}:{icm_host_sock}"]
 
             env_path = os.path.join(meta_dir, "env")
             with open(env_path, "w", encoding="utf-8") as f:
@@ -709,8 +952,6 @@ writers.writePython3Bin "luna-vm"
                         except (FileNotFoundError, subprocess.CalledProcessError) as exc:
                             print(f"luna-vm: warning: could not read {op_ref} via op: {exc}", file=sys.stderr)
                 if rex_forward:
-                    # REX_SERVER (an explicit path) also means th guest rex never autostarts a server of its own.
-                    # th rex server sees ellie's ssh as th peer, so pass th mac block luna-vm runs in 4 -s
                     f.write(f"export REX_SERVER={shlex.quote(REX_GUEST_SOCK)}\n")
                     if os.environ.get("REX_BLOCK"):
                         f.write(f"export REX_BLOCK={shlex.quote(os.environ['REX_BLOCK'])}\n")
@@ -751,17 +992,19 @@ writers.writePython3Bin "luna-vm"
                 f.write(runner_text)
             os.chmod(runner_script, 0o755)
 
-            if extra_shares:
-                extras_desc = ", ".join(
-                    f"{s['mountPoint']}={s['hostPath']}" + (":ro" if s["readOnly"] else "")
-                    for s in extra_shares
-                )
-                print(
-                    f"luna-vm: booting microvm (workspace: {workdir}; extra: {extras_desc})...",
-                    file=sys.stderr,
-                )
-            else:
-                print(f"luna-vm: booting microvm (workspace: {workdir})...", file=sys.stderr)
+            if not daemon:
+                if extra_shares:
+                    extras_desc = ", ".join(
+                        f"{s['mountPoint']}={s['hostPath']}" + (":ro" if s["readOnly"] else "")
+                        for s in extra_shares
+                    )
+                    print(
+                        f"luna-vm: booting microvm (workspace: {workdir}; extra: {extras_desc})...",
+                        file=sys.stderr,
+                    )
+                else:
+                    print(f"luna-vm: booting microvm (workspace: {workdir})...", file=sys.stderr)
+
             vfkit_log_path = os.path.join(runtime_dir, "vfkit.log")
             console_log_path = os.path.join(runtime_dir, "console.log")
             with open(vfkit_log_path, "wb") as vflog:
@@ -776,13 +1019,14 @@ writers.writePython3Bin "luna-vm"
             ready = False
             for _ in range(150):
                 if vm_proc.poll() is not None:
-                    print("luna-vm: vfkit exited unexpectedly. log:", file=sys.stderr)
+                    msg = "luna-vm: vfkit exited unexpectedly."
                     with open(vfkit_log_path, "r", encoding="utf-8", errors="replace") as f:
-                        sys.stderr.write(f.read())
+                        msg += "\n" + f.read()
                     if os.path.isfile(console_log_path):
                         with open(console_log_path, "r", encoding="utf-8", errors="replace") as f:
-                            sys.stderr.write("".join(f.readlines()[-40:]))
-                    sys.exit(1)
+                            msg += "".join(f.readlines()[-40:])
+                    report_ready(f"err:{msg}")
+                    sys.exit(msg)
                 if os.path.exists(ssh_sock):
                     probe = subprocess.run(
                         [SSH, *ssh_opts, "-o", "ConnectTimeout=1", "luna@localhost", "true"],
@@ -795,43 +1039,257 @@ writers.writePython3Bin "luna-vm"
                 time.sleep(0.2)
 
             if not ready:
-                print("luna-vm: timed out waiting for ssh over vsock. log:", file=sys.stderr)
+                msg = "luna-vm: timed out waiting for ssh over vsock."
                 with open(vfkit_log_path, "r", encoding="utf-8", errors="replace") as f:
-                    sys.stderr.write(f.read())
+                    msg += "\n" + f.read()
                 if os.path.isfile(console_log_path):
                     with open(console_log_path, "r", encoding="utf-8", errors="replace") as f:
-                        sys.stderr.write("".join(f.readlines()[-40:]))
-                sys.exit(1)
+                        msg += "".join(f.readlines()[-40:])
+                report_ready(f"err:{msg}")
+                sys.exit(msg)
 
-            if mode == "shell":
-                remote_cmd = f"{SYNC_CMD}\ncd /workspace && exec bash -l"
-            else:
-                target_bin = {"agy": "agy", "codex": "codex", "pi": "pi"}.get(mode, "claude")
-                if mode == "agy":
-                    has_settings = any(a == "--settings" or a.startswith("--settings=") for a in claude_args)
-                    if not has_settings:
-                        claude_args = ["--settings", '{"enableTerminalSandbox": false}', *claude_args]
-                    has_agent = any(a == "--agent" or a.startswith("--agent=") for a in claude_args)
-                    has_resume = any(
-                        a in ("-c", "--continue", "--conversation") or a.startswith("--conversation=")
-                        for a in claude_args
-                    )
-                    if (
-                        not has_agent
-                        and not has_resume
-                        and os.path.isfile(os.path.join(meta_dir, "gemini-config", "agents", "luna.md"))
-                    ):
-                        claude_args = ["--agent", "luna", *claude_args]
-                if extra_shares and mode != "pi":
-                    add_dir_args = [f"--add-dir={s['mountPoint']}" for s in extra_shares]
-                    claude_args = [*add_dir_args, *claude_args]
-                remote_args = " ".join(shlex.quote(a) for a in claude_args)
-                remote_cmd = f"{SYNC_CMD}\ncd /workspace && exec {target_bin} {remote_args}"
+            def start_bridge():
+                if not bridge_forward_opts:
+                    return None
+                bridge_log = open(os.path.join(runtime_dir, "ssh-bridge.log"), "wb")
+                proc = subprocess.Popen(
+                    [
+                        SSH,
+                        "-N",
+                        "-o", "ExitOnForwardFailure=yes",
+                        "-o", "ServerAliveInterval=15",
+                        "-o", "ServerAliveCountMax=3",
+                        *ssh_opts,
+                        *bridge_forward_opts,
+                        "luna@localhost",
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stdout=bridge_log,
+                    stderr=subprocess.STDOUT,
+                )
+                bridge_log.close()
+                return proc
 
-            rc = run_pty([SSH, "-t", *ssh_opts, *ssh_forward_opts, "luna@localhost", remote_cmd])
-            sys.exit(rc)
+            bridge_proc = start_bridge()
+
+            # sync brain, mcp configs (luna-icm-mcp), and herdr integrations once at boot
+            sync_res = subprocess.run(
+                [SSH, *ssh_opts, "luna@localhost", SYNC_CMD],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            if sync_res.returncode != 0:
+                msg = f"luna-vm: guest sync failed:\n{sync_res.stdout}"
+                report_ready(f"err:{msg}")
+                sys.exit(msg)
+
+            write_ssh_config(state_dir, ssh_sock, ssh_key)
+            state_data = {
+                "pid": os.getpid(),
+                "vm_pid": vm_proc.pid,
+                "runtime_dir": runtime_dir,
+                "workdir": workdir,
+                "extra_shares": extra_shares,
+                "daemon": daemon,
+                "rex_forward": rex_forward,
+                "icm_forward": icm_forward,
+            }
+            tmp_state = state_file + ".tmp"
+            with open(tmp_state, "w", encoding="utf-8") as f:
+                json.dump(state_data, f, indent=2)
+            os.replace(tmp_state, state_file)
+
+            report_ready("ok")
+
+            if daemon:
+                while vm_proc.poll() is None:
+                    if bridge_forward_opts and (bridge_proc is None or bridge_proc.poll() is not None):
+                        bridge_proc = start_bridge()
+                    time.sleep(1.0)
+                return 0
+
+            if on_ready is not None:
+                return on_ready(state_data, ssh_opts, meta_dir)
+            return 0
         finally:
             cleanup()
+
+
+    def start_daemon(state_dir, workdir, extra_shares, persist_size):
+        existing = load_running_state(state_dir)
+        if existing:
+            if os.path.realpath(existing["workdir"]) != os.path.realpath(workdir):
+                sys.exit(
+                    f"luna-vm: already running on {existing['workdir']} (requested {workdir}).\n"
+                    "Run 'luna-vm down' first to switch workspaces."
+                )
+            return existing, False
+
+        os.makedirs(state_dir, exist_ok=True)
+        spec_dir = tempfile.mkdtemp(prefix="luna-vm-boot.")
+        spec_path = os.path.join(spec_dir, "spec.json")
+        ready_file = os.path.join(spec_dir, "ready")
+        log_path = os.path.join(state_dir, "daemon.log")
+        with open(spec_path, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "workdir": workdir,
+                    "extra_shares": extra_shares,
+                    "persist_size": persist_size,
+                    "ready_file": ready_file,
+                },
+                f,
+            )
+
+        if extra_shares:
+            extras_desc = ", ".join(
+                f"{s['mountPoint']}={s['hostPath']}" + (":ro" if s["readOnly"] else "")
+                for s in extra_shares
+            )
+            print(
+                f"luna-vm: booting background microvm (workspace: {workdir}; extra: {extras_desc})...",
+                file=sys.stderr,
+            )
+        else:
+            print(f"luna-vm: booting background microvm (workspace: {workdir})...", file=sys.stderr)
+
+        with open(log_path, "wb") as logf:
+            proc = subprocess.Popen(
+                [sys.executable, sys.argv[0], "--_supervise", spec_path],
+                stdin=subprocess.DEVNULL,
+                stdout=logf,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+
+        try:
+            for _ in range(300):
+                if os.path.isfile(ready_file):
+                    with open(ready_file, "r", encoding="utf-8") as f:
+                        status = f.read().strip()
+                    if status == "ok":
+                        state = load_running_state(state_dir)
+                        if state:
+                            return state, True
+                        sys.exit("luna-vm: daemon reported ready but state.json is missing")
+                    if status.startswith("err:"):
+                        sys.exit(status[4:])
+                if proc.poll() is not None:
+                    with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+                        sys.exit(f"luna-vm: background daemon exited unexpectedly:\n{f.read()}")
+                time.sleep(0.2)
+            sys.exit(f"luna-vm: timed out waiting for background daemon (see {log_path})")
+        finally:
+            shutil.rmtree(spec_dir, ignore_errors=True)
+
+
+    def stop_daemon(state_dir):
+        state = load_running_state(state_dir)
+        if not state:
+            print("luna-vm: not running", file=sys.stderr)
+            return
+        pid = state["pid"]
+        print(f"luna-vm: stopping microvm (pid {pid}, workspace {state['workdir']})...", file=sys.stderr)
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            return
+        for _ in range(100):
+            if not pid_alive(pid):
+                print("luna-vm: stopped", file=sys.stderr)
+                return
+            time.sleep(0.2)
+        sys.exit(f"luna-vm: timed out waiting for pid {pid} to exit")
+
+
+    def print_status(state_dir):
+        state = load_running_state(state_dir)
+        if not state:
+            print("luna-vm: not running")
+            sys.exit(1)
+        bridges = []
+        if state.get("rex_forward"):
+            bridges.append("rex")
+        if state.get("icm_forward"):
+            bridges.append("icm")
+        mode_str = "daemon" if state.get("daemon") else "foreground"
+        print(f"luna-vm: running ({mode_str}, pid {state['pid']})")
+        print(f"  workspace:  {state['workdir']}")
+        for s in state.get("extra_shares", []):
+            ro = ":ro" if s.get("readOnly") else ""
+            print(f"  share:      {s['mountPoint']} -> {s['hostPath']}{ro}")
+        print(f"  bridges:    {', '.join(bridges) if bridges else 'none'}")
+        print(f"  ssh config: {os.path.join(state_dir, 'ssh_config')} (Host luna-sandbox)")
+
+
+    def main():
+        mode, workdir, share_specs, persist_size, claude_args, supervise_spec = parse_args(sys.argv[1:])
+
+        xdg_data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+        state_dir = os.path.join(xdg_data, "luna-vm")
+
+        if mode == "_supervise":
+            with open(supervise_spec, "r", encoding="utf-8") as f:
+                spec = json.load(f)
+            rc = run_vm_supervisor(
+                state_dir=state_dir,
+                workdir=spec["workdir"],
+                extra_shares=spec["extra_shares"],
+                persist_size=spec["persist_size"],
+                daemon=True,
+                ready_file=spec["ready_file"],
+            )
+            sys.exit(rc)
+
+        if mode == "status":
+            print_status(state_dir)
+            sys.exit(0)
+
+        if mode == "down":
+            stop_daemon(state_dir)
+            sys.exit(0)
+
+        if mode == "attach":
+            if share_specs:
+                sys.exit("luna-vm: --share cannot be used with --attach (shares must be attached at VM boot)")
+            attach_vm(state_dir, claude_args)
+
+        if mode == "up":
+            resolved_workdir = detect_workdir(workdir)
+            extra_shares = resolve_shares(share_specs)
+            state, started = start_daemon(state_dir, resolved_workdir, extra_shares, persist_size)
+            if not started:
+                print(f"luna-vm: already running on {state['workdir']}", file=sys.stderr)
+            print_status(state_dir)
+            sys.exit(0)
+
+        running = load_running_state(state_dir)
+        if running is not None:
+            attach_mode_to_running(running, mode, workdir, share_specs, claude_args)
+
+        resolved_workdir = detect_workdir(workdir)
+        extra_shares = resolve_shares(share_specs)
+
+        if mode == "herdr":
+            state, _ = start_daemon(state_dir, resolved_workdir, extra_shares, persist_size)
+            attach_mode_to_running(state, "herdr", "", [], claude_args)
+
+        def run_foreground(_state_data, ssh_opts, meta_dir):
+            remote_cmd = build_agent_cmd(
+                mode, "/workspace", extra_shares, meta_dir, claude_args, include_sync=False
+            )
+            return run_pty([SSH, "-t", *ssh_opts, "luna@localhost", remote_cmd])
+
+        rc = run_vm_supervisor(
+            state_dir=state_dir,
+            workdir=resolved_workdir,
+            extra_shares=extra_shares,
+            persist_size=persist_size,
+            daemon=False,
+            on_ready=run_foreground,
+        )
+        sys.exit(rc)
 
 
     if __name__ == "__main__":

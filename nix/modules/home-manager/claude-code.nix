@@ -88,6 +88,8 @@ in
         pkgs.unstable.antigravity-cli
         # shared local sqlite + onnx memory mcp server 4 claude code nd codex
         pkgs.rv32ima.icm
+        # agent-native terminal workspace manager (local + remote luna-sandbox over ssh)
+        pkgs.rv32ima.herdr
       ]
       ++ lib.optionals lunaVmCfg.enable [
         # luna's own github identity (th luna-t4t app), so her PRs need ellie's approval
@@ -98,6 +100,7 @@ in
         # in here th vm is th execution boundary
         (pkgs.writeShellScriptBin "codex-vm" ''exec ${lunaVm}/bin/luna-vm --codex -c approval_policy='"never"' -c sandbox_mode='"danger-full-access"' "$@"'')
         (pkgs.writeShellScriptBin "pi-vm" ''exec ${lunaVm}/bin/luna-vm --pi "$@"'')
+        (pkgs.writeShellScriptBin "herdr-vm" ''exec ${lunaVm}/bin/luna-vm --herdr "$@"'')
         # claude code on halogen (svc:llm on experimental-skin) instead of anthropic. th key is ellie's own
         # (ellie-api-key in experimental-skin's sops), so halogen gives it a prompt cache separate from iris's
         (pkgs.writeShellApplication {

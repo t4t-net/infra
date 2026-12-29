@@ -17,6 +17,17 @@
             }
           ];
         }
+        {
+          job_name = "pawsoul";
+          scheme = "https";
+          static_configs = [
+            {
+              targets = [
+                "slskd.tail09d5b.ts.net"
+              ];
+            }
+          ];
+        }
       ];
     };
 

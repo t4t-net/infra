@@ -100,8 +100,9 @@
     # prebuilt release binary patched against its own nixpkgs (pam runpath etc), so no follows
     rex.url = "https://pkgs.superlogical.com/rex/nix/preview.tar.gz";
     # self-contained npins flake (brings its own zig 0.17.1), no inputs 2 follow;
-    # fork branch until psyclyx/fix#87 (runCommand double-free + tar decompressors) lands
-    fix.url = "github:rv32ima/fix/fix-runcommand-double-free";
+    # fork branch combining psyclyx/fix#87 (runCommand double-free + tar decompressors)
+    # and our shutdown/speculation hang fix until both land upstream
+    fix.url = "github:rv32ima/fix/rv32ima-infra";
 
     nixos-hardware = {
       url = "github:NixOS/nixos-hardware";

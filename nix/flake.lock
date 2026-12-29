@@ -186,16 +186,16 @@
     },
     "fix": {
       "locked": {
-        "lastModified": 1798518731,
-        "narHash": "sha256-9DEvOzt2h4KUHOuFAI5ftgoLyRAaIgiQEYrRBxX4+Ec=",
+        "lastModified": 1798574797,
+        "narHash": "sha256-tveGGDXswbVJ/eE8vBsH9Ho+X8T/9fHZJZgPeVZKlE8=",
         "owner": "rv32ima",
         "repo": "fix",
-        "rev": "6071beb91a263067f0c2674cfe812634ab874439",
+        "rev": "24e193ca85614736a5d5fe5a5ac3487460cb65af",
         "type": "github"
       },
       "original": {
         "owner": "rv32ima",
-        "ref": "fix-runcommand-double-free",
+        "ref": "rv32ima-infra",
         "repo": "fix",
         "type": "github"
       }

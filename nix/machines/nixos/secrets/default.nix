@@ -69,11 +69,7 @@ in
       };
     };
     rv32ima.secrets.enable = true;
-    # flip dryRun = false once kv/shared/tailscale-acl is populated in bao nd th diff looks right
-    rv32ima.services.tailscaleAclSync = {
-      enable = true;
-      dryRun = true;
-    };
+    rv32ima.services.tailscaleAclSync.enable = true;
 
     # no luks on th droplet, so it can reboot for kernels on its own
     rv32ima.machine.hydraDeploy = {

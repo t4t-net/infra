@@ -86,6 +86,7 @@ class TickTest(unittest.TestCase):
         # eval flags + flake url
         ev = next(c for c in calls if c[:2] == ["fix", "eval"])
         self.assertIn("--read-write-mode", ev)
+        self.assertIn("--workers", ev)
         self.assertIn("--gc-budget", ev)
         self.assertIn(f"git+https://github.com/t4t-net/infra?ref=main&rev={REV1}&dir=nix", ev[ev.index("-E") + 1])
         # 1 discord ping w th link

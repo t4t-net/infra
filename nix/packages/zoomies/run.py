@@ -22,6 +22,7 @@ def load_config(path):
     cfg.setdefault("branch", "main")
     cfg.setdefault("flake_dir", "")
     cfg.setdefault("flake_attr", "hydraJobs")
+    cfg.setdefault("eval_workers", 8)
     cfg.setdefault("eval_max_memory_mb", 4096)
     cfg.setdefault("discord_webhook_file", None)
     cfg.setdefault("public_url", "")
@@ -169,6 +170,8 @@ def evaluate(run, cfg, rev):
     where jobs = {attr: {"drv", "outputs"} or {"error"}}"""
     url = flake_url(cfg["repo"], cfg["branch"], rev, cfg["flake_dir"])
     argv = ["fix", "eval", "--read-write-mode", "--strict", "--json", "--no-progress", "--no-color"]
+    if cfg.get("eval_workers"):
+        argv += ["--workers", str(cfg["eval_workers"])]
     if cfg.get("eval_max_memory_mb"):
         argv += ["--gc-budget", f"{cfg['eval_max_memory_mb']}m"]
     argv += ["-E", eval_expr(url, cfg["flake_attr"])]

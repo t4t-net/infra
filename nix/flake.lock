@@ -186,11 +186,11 @@
     },
     "fix": {
       "locked": {
-        "lastModified": 1798574797,
-        "narHash": "sha256-tveGGDXswbVJ/eE8vBsH9Ho+X8T/9fHZJZgPeVZKlE8=",
+        "lastModified": 1798576407,
+        "narHash": "sha256-PsZ8Q41OA5P5VDIcpCcpzgvkMbOIg38At/jZIjZJTRc=",
         "owner": "rv32ima",
         "repo": "fix",
-        "rev": "24e193ca85614736a5d5fe5a5ac3487460cb65af",
+        "rev": "e47316bd927c19d410ef1c1fbff219757c8c1da5",
         "type": "github"
       },
       "original": {

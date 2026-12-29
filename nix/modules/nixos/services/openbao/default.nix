@@ -15,7 +15,6 @@ in
     security.acme.certs.${fqdn} = {
       extraDomainNames = [
         "secrets.t4t.net"
-        "secrets-cluster.tail09d5b.ts.net"
       ];
       reloadServices = [
         "openbao.service"
@@ -26,7 +25,7 @@ in
       enable = true;
       settings = {
         ui = true;
-        cluster_addr = "https://secrets-cluster.tail09d5b.ts.net:8201";
+        cluster_addr = "https://secrets.tail09d5b.ts.net:8201";
         api_addr = "https://secrets.t4t.net";
         listener.default = {
           type = "tcp";
@@ -55,8 +54,16 @@ in
       serviceConfig = {
         # purely local on th droplet (AWS KMS creds 4 auto-unseal), never committed 2 git
         EnvironmentFile = "/etc/openbao/environment";
-        AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
-        CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
+        # PrivateUsers=true in upstream breaks CAP_NET_BIND_SERVICE on host netns :443
+        PrivateUsers = lib.mkForce false;
+        AmbientCapabilities = lib.mkForce [
+          "CAP_IPC_LOCK"
+          "CAP_NET_BIND_SERVICE"
+        ];
+        CapabilityBoundingSet = lib.mkForce [
+          "CAP_IPC_LOCK"
+          "CAP_NET_BIND_SERVICE"
+        ];
         # static user so openbao can join th acme group nd read th machine cert
         DynamicUser = lib.mkForce false;
       };
@@ -70,38 +77,6 @@ in
     };
 
     users.groups."openbao" = { };
-
-    rv32ima.machine.tailscale.services.secrets = {
-      targetUnit = "openbao.service";
-      listenTypes = [
-        {
-          type = "http";
-          port = 80;
-          targetPort = 80;
-        }
-        {
-          type = "tcp";
-          port = 443;
-          targetPort = 443;
-        }
-      ];
-    };
-
-    rv32ima.machine.tailscale.services.secrets-cluster = {
-      targetUnit = "openbao.service";
-      listenTypes = [
-        {
-          type = "http";
-          port = 80;
-          targetPort = 80;
-        }
-        {
-          type = "tcp";
-          port = 8201;
-          targetPort = 8201;
-        }
-      ];
-    };
 
     # 443 nd 8201 stay tailscale-only (tailscale0 is already trusted in tailscale.nix);
     # port 80 is opened by machine-certificate.nix for ACME HTTP-01

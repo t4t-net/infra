@@ -32,15 +32,12 @@ let
 in
 {
   config = {
-    sops.secrets = lib.genAttrs [ "nocturne-brain/client_id" "nocturne-brain/client_secret" ] (name: {
-      sopsFile = ../../../machines/nixos/peer2peer/secrets/nocturne-brain.yaml;
-      key = lib.removePrefix "nocturne-brain/" name;
-    });
-
-    sops.templates."nocturne-brain/env" = {
-      content = ''
-        GOOGLE_HEALTH_CLIENT_ID=${config.sops.placeholder."nocturne-brain/client_id"}
-        GOOGLE_HEALTH_CLIENT_SECRET=${config.sops.placeholder."nocturne-brain/client_secret"}
+    rv32ima.secrets.templates."nocturne-brain/env" = {
+      contents = ''
+        {{- with secret "kv/data/${config.networking.hostName}/nocturne-brain" -}}
+        GOOGLE_HEALTH_CLIENT_ID={{ .Data.data.client_id }}
+        GOOGLE_HEALTH_CLIENT_SECRET={{ .Data.data.client_secret }}
+        {{- end -}}
       '';
       restartUnits = [ "nocturne-brain.service" ];
     };
@@ -59,7 +56,7 @@ in
       };
       serviceConfig = {
         ExecStart = "${lib.getExe brainPython} ${inputs.nocturne}/companion/nocturne_brain.py --url http://eight-pod:3000 --data-dir /var/lib/nocturne-brain --raw-dir /run/nocturne-recorder --trainer-bin ${stagerBin} --http-bind 127.0.0.1:${toString port} --public-url ${publicUrl}";
-        EnvironmentFile = config.sops.templates."nocturne-brain/env".path;
+        EnvironmentFile = config.rv32ima.secrets.templates."nocturne-brain/env".path;
         Restart = "always";
         RestartSec = "5s";
         DynamicUser = true;

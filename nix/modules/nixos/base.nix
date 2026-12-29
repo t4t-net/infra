@@ -17,6 +17,7 @@
     (self.lib.nixosModule "shared/nix-config")
     (self.lib.nixosModule "shared/nixpkgs")
     (self.lib.nixosModule "nixos/hydra-deploy")
+    (self.lib.nixosModule "nixos/openbao-agent")
   ];
 
   options = {

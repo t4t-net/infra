@@ -7,6 +7,25 @@
 }:
 let
   cfg = config.rv32ima.services.cratehound;
+  useBao = config.rv32ima.secrets.enable or false;
+  host = config.networking.hostName;
+  lidarrKeyPath =
+    if useBao then
+      config.rv32ima.secrets.templates."cratehound/lidarr-api-key".path
+    else
+      config.sops.secrets."services/soularr/lidarr-api-key".path;
+  soulseekKeyPath =
+    if useBao then
+      config.rv32ima.secrets.templates."cratehound/soulseek-api-key".path
+    else
+      config.sops.secrets."services/soularr/soulseek-api-key".path;
+  discordWebhookPath =
+    if cfg.discordWebhookUrlFile != null then
+      cfg.discordWebhookUrlFile
+    else if useBao then
+      config.rv32ima.secrets.templates."cratehound/discord-webhook-url".path
+    else
+      config.sops.secrets."services/soularr/discord-webhook-url".path;
 in
 {
   imports = [
@@ -41,8 +60,9 @@ in
     };
 
     secretsFile = lib.mkOption {
-      type = lib.types.path;
-      description = "Path to the sops YAML file containing lidarr-api-key and soulseek-api-key.";
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = "Path to the sops YAML file containing lidarr-api-key and soulseek-api-key (when not using OpenBao).";
     };
 
     tailscaleServiceName = lib.mkOption {
@@ -86,23 +106,48 @@ in
       }
     ];
 
-    sops.secrets."services/soularr/lidarr-api-key" = {
-      sopsFile = cfg.secretsFile;
-      owner = cfg.user;
-      group = cfg.group;
+    sops.secrets = lib.mkIf (!useBao) {
+      "services/soularr/lidarr-api-key" = {
+        sopsFile = cfg.secretsFile;
+        owner = cfg.user;
+        group = cfg.group;
+      };
+      "services/soularr/soulseek-api-key" = {
+        sopsFile = cfg.secretsFile;
+        owner = cfg.user;
+        group = cfg.group;
+      };
+      "services/soularr/discord-webhook-url" = {
+        sopsFile = cfg.secretsFile;
+        owner = cfg.user;
+        group = cfg.group;
+      };
     };
 
-    sops.secrets."services/soularr/soulseek-api-key" = {
-      sopsFile = cfg.secretsFile;
-      owner = cfg.user;
-      group = cfg.group;
-    };
-
-    sops.secrets."services/soularr/discord-webhook-url" = {
-      sopsFile = cfg.secretsFile;
-      owner = cfg.user;
-      group = cfg.group;
-    };
+    rv32ima.secrets.templates = lib.mkIf useBao (
+      {
+        "cratehound/lidarr-api-key" = {
+          contents = ''{{- with secret "kv/data/${host}/cratehound" -}}{{ .Data.data.lidarr_api_key }}{{- end -}}'';
+          owner = cfg.user;
+          group = cfg.group;
+          restartUnits = [ "cratehound.service" ];
+        };
+        "cratehound/soulseek-api-key" = {
+          contents = ''{{- with secret "kv/data/${host}/cratehound" -}}{{ .Data.data.soulseek_api_key }}{{- end -}}'';
+          owner = cfg.user;
+          group = cfg.group;
+          restartUnits = [ "cratehound.service" ];
+        };
+      }
+      // lib.optionalAttrs (cfg.discordWebhookUrlFile == null) {
+        "cratehound/discord-webhook-url" = {
+          contents = ''{{- with secret "kv/data/${host}/cratehound" -}}{{ .Data.data.discord_webhook_url }}{{- end -}}'';
+          owner = cfg.user;
+          group = cfg.group;
+          restartUnits = [ "cratehound.service" ];
+        };
+      }
+    );
 
     systemd.tmpfiles.settings."10-cratehound-downloads" = {
       "${cfg.tidalDownloadDir}".d = {
@@ -128,7 +173,7 @@ in
         server.listen = "127.0.0.1:${toString cfg.port}";
         lidarr = {
           url = "http://127.0.0.1:8686";
-          api_key_file = config.sops.secrets."services/soularr/lidarr-api-key".path;
+          api_key_file = lidarrKeyPath;
           slskd_download_dir = "/media/downloads/slskd/complete";
           tidal_download_dir = cfg.tidalDownloadDir;
           bandcamp_download_dir = cfg.bandcampDownloadDir;
@@ -138,7 +183,7 @@ in
         slskd = {
           enabled = true;
           url = "http://127.0.0.1:5030";
-          api_key_file = config.sops.secrets."services/soularr/soulseek-api-key".path;
+          api_key_file = soulseekKeyPath;
           download_dir = "/media/downloads/slskd/complete";
           search_timeout_ms = 15000;
           delete_searches = true;
@@ -208,11 +253,7 @@ in
         notifications = {
           hostname = config.networking.hostName;
           cooldown_secs = 900;
-          discord_webhook_url_file =
-            if cfg.discordWebhookUrlFile != null then
-              cfg.discordWebhookUrlFile
-            else
-              config.sops.secrets."services/soularr/discord-webhook-url".path;
+          discord_webhook_url_file = discordWebhookPath;
         };
       };
     };

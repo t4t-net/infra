@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  options,
   pkgs,
   ...
 }:
@@ -24,6 +25,7 @@ let
       lib.concatStringsSep "\n" (
         [
           "set -euo pipefail"
+          "${pkgs.coreutils}/bin/chmod 0711 ${lib.escapeShellArg cfg.stateDir} ${lib.escapeShellArg secretsDir}"
           ''
             d="$(${pkgs.coreutils}/bin/dirname ${lib.escapeShellArg tmpl.path})"
             while [ "$d" != ${lib.escapeShellArg secretsDir} ] && [ "$d" != "/" ]; do
@@ -163,40 +165,52 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    rv32ima.machine.impermanence.extraPersistDirectories = [
+  config = lib.mkIf cfg.enable (
+    lib.mkMerge [
+      (lib.optionalAttrs (options ? rv32ima && options.rv32ima ? machine && options.rv32ima.machine ? impermanence) {
+        rv32ima.machine.impermanence.extraPersistDirectories = [
+          {
+            path = /. + cfg.stateDir;
+            mode = "0711";
+            owner = "root";
+            group = "root";
+          }
+        ];
+      })
       {
-        path = cfg.stateDir;
-        mode = "0711";
-        owner = "root";
-        group = "root";
+        systemd.tmpfiles.rules = [
+          "d ${cfg.stateDir} 0711 root root -"
+          "d ${secretsDir} 0711 root root -"
+        ];
+
+        systemd.services.openbao-agent = {
+          description = "OpenBao Agent (persisted secret renderer)";
+          wantedBy = [ "multi-user.target" ];
+          after = [
+            "network-online.target"
+            "tailscaled.service"
+            "acme-${fqdn}.service"
+          ];
+          wants = [
+            "network-online.target"
+            "tailscaled.service"
+          ];
+          path = [
+            pkgs.bash
+            pkgs.coreutils
+          ];
+          environment = {
+            HOME = cfg.stateDir;
+          };
+          restartTriggers = [ agentConfigFile ];
+          serviceConfig = {
+            ExecStart = "${pkgs.openbao}/bin/bao agent -config=${agentConfigFile}";
+            Restart = "always";
+            RestartSec = "10s";
+            UMask = "0077";
+          };
+        };
       }
-    ];
-
-    systemd.tmpfiles.rules = [
-      "d ${cfg.stateDir} 0711 root root -"
-      "d ${secretsDir} 0711 root root -"
-    ];
-
-    systemd.services.openbao-agent = {
-      description = "OpenBao Agent (persisted secret renderer)";
-      wantedBy = [ "multi-user.target" ];
-      after = [
-        "network-online.target"
-        "tailscaled.service"
-        "acme-${fqdn}.service"
-      ];
-      wants = [
-        "network-online.target"
-        "tailscaled.service"
-      ];
-      restartTriggers = [ agentConfigFile ];
-      serviceConfig = {
-        ExecStart = "${pkgs.openbao}/bin/bao agent -config=${agentConfigFile}";
-        Restart = "always";
-        RestartSec = "10s";
-        UMask = "0077";
-      };
-    };
-  };
+    ]
+  );
 }

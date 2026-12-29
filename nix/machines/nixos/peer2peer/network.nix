@@ -111,9 +111,8 @@
 
   # iris's way onto AS395388: ghostholding routes her addresses here nd they go down this tunnel.
   # keep this box's private key out of her reach, all she holds is her own end
-  sops.secrets."wireguard/iris-private-key" = {
-    sopsFile = ./secrets/wireguard.yaml;
-    key = "private-key";
+  rv32ima.secrets.templates."wireguard/iris-private-key" = {
+    contents = ''{{- with secret "kv/data/peer2peer/wireguard" -}}{{ .Data.data.iris_private_key }}{{- end -}}'';
     owner = "systemd-network";
     restartUnits = [ "systemd-networkd.service" ];
   };
@@ -126,7 +125,7 @@
     wireguardConfig = {
       ListenPort = 51821;
       RouteTable = "main";
-      PrivateKeyFile = config.sops.secrets."wireguard/iris-private-key".path;
+      PrivateKeyFile = config.rv32ima.secrets.templates."wireguard/iris-private-key".path;
     };
     wireguardPeers = [
       {

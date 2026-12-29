@@ -18,7 +18,8 @@ let
         u: "${pkgs.systemd}/bin/systemctl try-reload-or-restart ${lib.escapeShellArg u}"
       ) tmpl.reloadUnits;
       restartCmds = map (
-        u: "${pkgs.systemd}/bin/systemctl try-restart ${lib.escapeShellArg u}"
+        u:
+        "${pkgs.systemd}/bin/systemctl reset-failed ${lib.escapeShellArg u} 2>/dev/null || true\n${pkgs.systemd}/bin/systemctl restart ${lib.escapeShellArg u}"
       ) tmpl.restartUnits;
     in
     pkgs.writeShellScript "openbao-agent-post-${lib.strings.sanitizeDerivationName name}" (
@@ -36,32 +37,49 @@ let
           "${pkgs.coreutils}/bin/chown ${lib.escapeShellArg "${tmpl.owner}:${tmpl.group}"} ${lib.escapeShellArg tmpl.path}"
           "${pkgs.coreutils}/bin/chmod ${lib.escapeShellArg tmpl.mode} ${lib.escapeShellArg tmpl.path}"
         ]
+        ++ tmpl.postCommands
         ++ reloadCmds
         ++ restartCmds
       )
     );
 
   agentConfig = {
-    vault = {
-      address = cfg.address;
-      ca_cert = "${cfg.caCert}";
-      client_cert = "${certDir}/fullchain.pem";
-      client_key = "${certDir}/key.pem";
-    };
+    vault =
+      {
+        address = cfg.address;
+        ca_cert = "${cfg.caCert}";
+      }
+      // lib.optionalAttrs (cfg.authMethod == "cert") {
+        client_cert = "${certDir}/fullchain.pem";
+        client_key = "${certDir}/key.pem";
+      };
 
     auto_auth = {
       method = [
-        {
-          type = "cert";
-          mount_path = "auth/cert";
-          config = {
-            name = cfg.certRole;
-            client_cert = "${certDir}/fullchain.pem";
-            client_key = "${certDir}/key.pem";
-            ca_cert = "${cfg.caCert}";
-            reload = true;
-          };
-        }
+        (
+          if cfg.authMethod == "cert" then
+            {
+              type = "cert";
+              mount_path = "auth/cert";
+              config = {
+                name = cfg.certRole;
+                client_cert = "${certDir}/fullchain.pem";
+                client_key = "${certDir}/key.pem";
+                ca_cert = "${cfg.caCert}";
+                reload = true;
+              };
+            }
+          else
+            {
+              type = "approle";
+              mount_path = "auth/approle";
+              config = {
+                role_id_file_path = cfg.roleIdFile;
+                secret_id_file_path = cfg.secretIdFile;
+                remove_secret_id_file_after_reading = false;
+              };
+            }
+        )
       ];
     };
 
@@ -101,10 +119,37 @@ in
       description = "CA certificate used to verify the OpenBao server";
     };
 
+    authMethod = lib.mkOption {
+      type = lib.types.enum [
+        "cert"
+        "approle"
+      ];
+      default = "cert";
+      description = "OpenBao auto_auth method (cert uses machine-certificate ACME cert; approle uses local role/secret id files)";
+    };
+
     certRole = lib.mkOption {
       type = lib.types.str;
       default = config.networking.hostName;
       description = "OpenBao auth/cert role name to authenticate against";
+    };
+
+    roleIdFile = lib.mkOption {
+      type = lib.types.str;
+      default = "/etc/openbao-agent/role-id";
+      description = "Path to local AppRole role_id file (when authMethod = \"approle\")";
+    };
+
+    secretIdFile = lib.mkOption {
+      type = lib.types.str;
+      default = "/etc/openbao-agent/secret-id";
+      description = "Path to local AppRole secret_id file (when authMethod = \"approle\")";
+    };
+
+    proxy = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Optional HTTPS_PROXY for hosts reaching OpenBao through a userspace tailscale proxy";
     };
 
     stateDir = lib.mkOption {
@@ -158,6 +203,11 @@ in
                 default = [ ];
                 description = "Systemd units to try-restart when this template changes";
               };
+              postCommands = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [ ];
+                description = "Extra shell commands to run as root after the template is rendered and chowned";
+              };
             };
           }
         )
@@ -168,14 +218,21 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       (lib.optionalAttrs (options ? rv32ima && options.rv32ima ? machine && options.rv32ima.machine ? impermanence) {
-        rv32ima.machine.impermanence.extraPersistDirectories = [
-          {
-            path = /. + cfg.stateDir;
-            mode = "0711";
+        rv32ima.machine.impermanence.extraPersistDirectories =
+          [
+            {
+              path = /. + cfg.stateDir;
+              mode = "0711";
+              owner = "root";
+              group = "root";
+            }
+          ]
+          ++ lib.optional (cfg.authMethod == "approle") {
+            path = /etc/openbao-agent;
+            mode = "0700";
             owner = "root";
             group = "root";
-          }
-        ];
+          };
       })
       {
         systemd.tmpfiles.rules = [
@@ -189,8 +246,8 @@ in
           after = [
             "network-online.target"
             "tailscaled.service"
-            "acme-${fqdn}.service"
-          ];
+          ]
+          ++ lib.optional (cfg.authMethod == "cert") "acme-${fqdn}.service";
           wants = [
             "network-online.target"
             "tailscaled.service"
@@ -201,6 +258,9 @@ in
           ];
           environment = {
             HOME = cfg.stateDir;
+          }
+          // lib.optionalAttrs (cfg.proxy != null) {
+            HTTPS_PROXY = cfg.proxy;
           };
           restartTriggers = [ agentConfigFile ];
           serviceConfig = {

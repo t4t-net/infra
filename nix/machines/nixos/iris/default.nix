@@ -35,6 +35,10 @@
     networking.hostId = "9bca2bf7";
 
     rv32ima.machine.tailscale.enable = true;
+    rv32ima.secrets = {
+      enable = true;
+      authMethod = "approle";
+    };
 
     # no luks on th droplet, so it can reboot for kernels on its own
     rv32ima.machine.hydraDeploy = {
@@ -46,7 +50,7 @@
         upper = "06:00";
       };
       # her own webhook, cuz th shared one is th fleet's nd she shouldnt hold any fleet secrets
-      discord.sopsFile = ./secrets/hydra-deploy.yaml;
+      discord.secretPath = "kv/data/iris/hydra-deploy";
     };
 
     users.users.root.openssh = {

@@ -19,15 +19,15 @@ let
   delRules = ipRules "del" " 2>/dev/null || true";
 in
 {
-  sops.secrets."wireguard/private-key" = {
-    sopsFile = ./secrets/wireguard.yaml;
-    key = "private-key";
+  rv32ima.secrets.templates."wireguard/private-key" = {
+    contents = ''{{- with secret "kv/data/iris/wireguard" -}}{{ .Data.data.private_key }}{{- end -}}'';
+    restartUnits = [ "wireguard-wg-t4t.service" ];
   };
 
   # th scripted module, cuz this box is dhcpcd + tailscale nd turning on networkd would have it
   # fighting them over routes nd rules
   networking.wireguard.interfaces.wg-t4t = {
-    privateKeyFile = config.sops.secrets."wireguard/private-key".path;
+    privateKeyFile = config.rv32ima.secrets.templates."wireguard/private-key".path;
     ips = [
       "23.190.72.254/32"
       "2620:c2:2000:2::1/128"

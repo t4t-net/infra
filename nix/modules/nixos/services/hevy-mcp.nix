@@ -11,9 +11,8 @@ in
   config = {
     # HEVY_API_KEY as a dotenv line. deliberately not in hermes/env, that lands in .env inside
     # hermes' state dir, nd th whole dir is mounted in th container she runs commands in
-    sops.secrets."hevy-mcp/env" = {
-      sopsFile = ../../../machines/nixos/iris/secrets/hevy-mcp.yaml;
-      key = "env";
+    rv32ima.secrets.templates."hevy-mcp/env" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/hevy-mcp" -}}{{ .Data.data.env }}{{- end -}}'';
       restartUnits = [ "hevy-mcp.service" ];
     };
 
@@ -28,7 +27,7 @@ in
       environment.HEVY_MCP_TELEMETRY = "0";
       serviceConfig = {
         ExecStart = "${lib.getExe pkgs.rv32ima.hevy-mcp} --transport http --host 127.0.0.1 --port ${toString port}";
-        EnvironmentFile = config.sops.secrets."hevy-mcp/env".path;
+        EnvironmentFile = config.rv32ima.secrets.templates."hevy-mcp/env".path;
         Restart = "on-failure";
         DynamicUser = true;
         ProtectHome = true;

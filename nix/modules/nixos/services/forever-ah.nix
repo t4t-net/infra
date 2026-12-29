@@ -89,21 +89,24 @@ let
     serviceConfig = sandbox // {
       Type = "oneshot";
       ExecStart = map (c: "${forever-ah} ${c}") commands;
-      EnvironmentFile = config.sops.templates."forever-ah/env".path;
+      EnvironmentFile = config.rv32ima.secrets.templates."forever-ah/env".path;
     };
   };
 in
 {
   config = {
-    sops.secrets = lib.genAttrs [ "forever-ah/client_id" "forever-ah/client_secret" "forever-ah/discord_webhook" ] (name: {
-      sopsFile = ../../../machines/nixos/psychoboost/secrets/forever-ah.yaml;
-      key = lib.removePrefix "forever-ah/" name;
-    });
+    rv32ima.secrets.templates."forever-ah/env" = {
+      contents = ''
+        {{- with secret "kv/data/${config.networking.hostName}/forever-ah" -}}
+        BNET_CLIENT_ID={{ .Data.data.client_id }}
+        BNET_CLIENT_SECRET={{ .Data.data.client_secret }}
+        {{- end -}}
+      '';
+    };
 
-    sops.templates."forever-ah/env".content = ''
-      BNET_CLIENT_ID=${config.sops.placeholder."forever-ah/client_id"}
-      BNET_CLIENT_SECRET=${config.sops.placeholder."forever-ah/client_secret"}
-    '';
+    rv32ima.secrets.templates."forever-ah/discord-webhook" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/forever-ah" -}}{{ .Data.data.discord_webhook }}{{- end -}}'';
+    };
 
     # each scrape rewrites data.json, so th page is never more than an hour behind blizz, then
     # pings discord about any flip tht just opened
@@ -112,8 +115,8 @@ in
       "export --out ${www}/data.json"
       "alert --data ${www}/data.json --state ${state}/alert-state.json --webhook-file %d/discord-webhook --site https://forever-gold.tail09d5b.ts.net/"
     ]) {
-      # th dynamic user cant read a root-owned sops file, so systemd hands this unit its own copy
-      serviceConfig.LoadCredential = [ "discord-webhook:${config.sops.secrets."forever-ah/discord_webhook".path}" ];
+      # th dynamic user cant read a root-owned secret file, so systemd hands this unit its own copy
+      serviceConfig.LoadCredential = [ "discord-webhook:${config.rv32ima.secrets.templates."forever-ah/discord-webhook".path}" ];
     };
     # ~4k static api calls 4 all eight professions plus SkillLineAbility off th CDN 4 spell ids nd
     # skill ranges. recipes barely change so weekly is plenty.

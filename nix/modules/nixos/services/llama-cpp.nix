@@ -43,9 +43,8 @@ in
       '';
     };
 
-    sops.secrets."llama-cpp/api-key" = {
-      sopsFile = ../../../machines/nixos/experimental-skin/secrets/llama-cpp.yaml;
-      key = "api-key";
+    rv32ima.secrets.templates."llama-cpp/api-key" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/llama-cpp" -}}{{ .Data.data.api_key }}{{- end -}}'';
       restartUnits = [ "llama-cpp.service" ];
     };
 
@@ -92,8 +91,8 @@ in
 
     systemd.services.llama-cpp = {
       unitConfig.ConditionPathExists = fetchedMarker;
-      # DynamicUser cant read /run/secrets, so systemd hands it over
-      serviceConfig.LoadCredential = "api-key:${config.sops.secrets."llama-cpp/api-key".path}";
+      # DynamicUser cant read root-owned secret files, so systemd hands it over
+      serviceConfig.LoadCredential = "api-key:${config.rv32ima.secrets.templates."llama-cpp/api-key".path}";
       # th mesa shader cache needs somewhere writable, HOME doesnt exist w DynamicUser
       environment.XDG_CACHE_HOME = "/var/cache/llama-cpp";
     };

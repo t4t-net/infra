@@ -68,17 +68,18 @@
     networking.hostId = "93db2077";
 
     rv32ima.machine.tailscale.enable = true;
+    rv32ima.secrets.enable = true;
 
-    sops.secrets."services/soularr/bandcamp-identity-cookie" = {
-      sopsFile = ../../../modules/nixos/services/pawpatch/soularr/secrets.yaml;
+    rv32ima.secrets.templates."cratehound/bandcamp-identity-cookie" = {
+      contents = ''{{- with secret "kv/data/pawpatch/cratehound" -}}{{ .Data.data.bandcamp_identity_cookie }}{{- end -}}'';
       owner = "lidarr";
       group = "lidarr";
+      restartUnits = [ "cratehound.service" ];
     };
 
     rv32ima.services.cratehound = {
       enable = true;
-      secretsFile = ../../../modules/nixos/services/pawpatch/soularr/secrets.yaml;
-      bandcampCookieFile = config.sops.secrets."services/soularr/bandcamp-identity-cookie".path;
+      bandcampCookieFile = config.rv32ima.secrets.templates."cratehound/bandcamp-identity-cookie".path;
       tailscaleServiceName = "pawpatch-cratehound";
     };
 

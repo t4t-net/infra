@@ -1,7 +1,8 @@
 { config, ... }: {
   config = {
-    sops.secrets."services/tailscalesd/environment" = {
-      sopsFile = ./secrets.yaml;
+    rv32ima.secrets.templates."tailscalesd/environment" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/tailscalesd" -}}{{ .Data.data.environment }}{{- end -}}'';
+      restartUnits = [ "podman-tailscalesd.service" ];
     };
 
     virtualisation.oci-containers.containers."tailscalesd" = {
@@ -9,7 +10,7 @@
       hostname = "tailscalesd";
       ports = [ "127.0.0.1:9242:9242" ];
       environmentFiles = [
-        config.sops.secrets."services/tailscalesd/environment".path
+        config.rv32ima.secrets.templates."tailscalesd/environment".path
       ];
     };
 

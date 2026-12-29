@@ -34,6 +34,7 @@
     networking.hostId = "abdc423d";
 
     rv32ima.machine.tailscale.enable = true;
+    rv32ima.secrets.enable = true;
 
     # no luks on th droplet, so it can reboot for kernels on its own
     rv32ima.machine.hydraDeploy = {

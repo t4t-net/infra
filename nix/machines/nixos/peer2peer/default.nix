@@ -158,7 +158,6 @@
 
     rv32ima.machine.backup = {
       enable = true;
-      secretsFile = ./secrets/restic.yaml;
       metrics.directory = "media";
       directories."media".path = "/media";
       persist.enable = true;

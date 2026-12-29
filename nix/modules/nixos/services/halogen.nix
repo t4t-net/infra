@@ -66,17 +66,10 @@ in
       '';
     };
 
-    sops.secrets."llama-cpp/ellie-api-key" = {
-      sopsFile = ../../../machines/nixos/experimental-skin/secrets/llama-cpp.yaml;
-      key = "ellie-api-key";
-    };
-
     # iris's key (shared w llama-cpp) nd ellie's claude-halogen key. halogen takes them comma-separated
     # nd gives each key its own prompt cache, so a long claude code session cant evict iris's prefix
-    sops.templates."halogen/api-keys" = {
-      content = "${config.sops.placeholder."llama-cpp/api-key"},${
-        config.sops.placeholder."llama-cpp/ellie-api-key"
-      }";
+    rv32ima.secrets.templates."halogen/api-keys" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/llama-cpp" -}}{{ .Data.data.api_key }},{{ .Data.data.ellie_api_key }}{{- end -}}'';
       restartUnits = [ "podman-halogen.service" ];
     };
 
@@ -91,7 +84,7 @@ in
         "${ggufDir}:/gguf:ro"
         "${modelDir}:/models:ro"
         "${stateDir}/cache:/cache"
-        "${config.sops.templates."halogen/api-keys".path}:/run/secrets/api-keys:ro"
+        "${config.rv32ima.secrets.templates."halogen/api-keys".path}:/run/secrets/api-keys:ro"
       ];
       environment = {
         HALOGEN_CHECKPOINT = "/gguf/${ggufFile}";

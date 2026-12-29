@@ -57,6 +57,7 @@
     networking.hostId = "6c0d5ca5";
 
     rv32ima.machine.tailscale.enable = true;
+    rv32ima.secrets.enable = true;
 
     # runs next 2 hydra til th fleet moves over, both publish th same signed paths 2 th same bucket
     rv32ima.services.zoomies.enable = true;
@@ -86,15 +87,15 @@
       (self.lib.machineAsBuilder "peer2peer")
     ];
 
-    sops.secrets."services/nix/github-access-token" = {
-      sopsFile = ./secrets/nix.yaml;
+    rv32ima.secrets.templates."nix/github-access-token" = {
+      contents = ''{{- with secret "kv/data/psychoboost/nix" -}}{{ .Data.data.github_access_token }}{{- end -}}'';
       # We want this world-readable, since it only provides read-only access to public
       # repositories and nothing more.
       mode = "0444";
     };
 
     nix.extraOptions = ''
-      !include ${config.sops.secrets."services/nix/github-access-token".path}
+      !include ${config.rv32ima.secrets.templates."nix/github-access-token".path}
     '';
 
     services.zfs.autoScrub.enable = true;

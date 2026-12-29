@@ -1,9 +1,20 @@
-{ config, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  useBao = config.rv32ima.secrets.enable;
+  pwPath = config.rv32ima.secrets.templates."users/ellie/password".path;
+in
 {
   config = {
-    sops.secrets."users/ellie/password" = {
-      neededForUsers = true;
-      sopsFile = ./secrets/password.yaml;
+    rv32ima.secrets.templates."users/ellie/password" = lib.mkIf useBao {
+      contents = ''{{- with secret "kv/data/shared/users" -}}{{ .Data.data.ellie_password }}{{- end -}}'';
+      postCommands = [
+        ''printf 'ellie:%s\n' "$(${pkgs.coreutils}/bin/cat ${lib.escapeShellArg pwPath})" | ${pkgs.shadow}/bin/chpasswd -e''
+      ];
     };
 
     # home defaults to /home/ellie via isNormalUser
@@ -17,7 +28,7 @@
         "ellie"
         "me@ellie.fm"
       ];
-      hashedPasswordFile = config.sops.secrets."users/ellie/password".path;
+      hashedPasswordFile = lib.mkIf useBao pwPath;
     };
   };
 }

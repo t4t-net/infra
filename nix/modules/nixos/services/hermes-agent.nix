@@ -55,9 +55,8 @@ in
     # DISCORD_BOT_TOKEN + EMAIL_PASSWORD + FIRECRAWL_API_KEY + BROWSERBASE_API_KEY +
     # BROWSERBASE_PROJECT_ID as dotenv lines, plus OPENAI_API_KEY, which is th llama-server key 4 th
     # fallback below. th anthropic key lives in anthropic-proxy, this all lands in her .env
-    sops.secrets."hermes/env" = {
-      sopsFile = ../../../machines/nixos/iris/secrets/hermes.yaml;
-      key = "env";
+    rv32ima.secrets.templates."hermes/env" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/hermes" -}}{{ .Data.data.env }}{{- end -}}'';
       restartUnits = [ "hermes-agent.service" ];
     };
 
@@ -92,7 +91,7 @@ in
 
       hermesHomeFiles."SOUL.md" = ../../../machines/nixos/iris/SOUL.md;
 
-      environmentFiles = [ config.sops.secrets."hermes/env".path ];
+      environmentFiles = [ config.rv32ima.secrets.templates."hermes/env".path ];
       environment = {
         # default-deny, this is ellie nd nobody else
         DISCORD_ALLOWED_USERS = ellie;

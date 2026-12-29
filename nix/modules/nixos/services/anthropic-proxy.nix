@@ -9,7 +9,7 @@ let
 
   # nginx only verifies upstream tls if u ask, nd this is th thing holding th real key
   upstream = ''
-    include ${config.sops.templates."anthropic-proxy/key.conf".path};
+    include ${config.rv32ima.secrets.templates."anthropic-proxy/key.conf".path};
     proxy_set_header Authorization "";
     proxy_set_header Host api.anthropic.com;
     proxy_set_header Connection "";
@@ -25,17 +25,13 @@ let
 in
 {
   config = {
-    # th raw key, not a dotenv line. deliberately not in hermes/env, thats readable from th container.
-    # it can use this proxy all it wants, it just cant walk off w th key
-    sops.secrets."anthropic-proxy/api-key" = {
-      sopsFile = ../../../machines/nixos/iris/secrets/anthropic-proxy.yaml;
-      key = "api-key";
-    };
-
-    # a template cuz nginx's own config lands in th store
-    sops.templates."anthropic-proxy/key.conf" = {
-      content = ''
-        proxy_set_header x-api-key "${config.sops.placeholder."anthropic-proxy/api-key"}";
+    # a template cuz nginx's own config lands in th store. deliberately not in hermes/env (readable
+    # from her container) — she can use this proxy all she wants, she just cant walk off w th key
+    rv32ima.secrets.templates."anthropic-proxy/key.conf" = {
+      contents = ''
+        {{- with secret "kv/data/${config.networking.hostName}/anthropic-proxy" -}}
+        proxy_set_header x-api-key "{{ .Data.data.api_key }}";
+        {{- end -}}
       '';
       owner = config.services.nginx.user;
       restartUnits = [ "nginx.service" ];

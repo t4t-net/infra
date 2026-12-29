@@ -15,16 +15,18 @@
       }
     ];
 
-    sops.secrets."services/grafana/client_secret" = {
-      sopsFile = ./secrets.yaml;
+    rv32ima.secrets.templates."grafana/client_secret" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/grafana" -}}{{ .Data.data.client_secret }}{{- end -}}'';
       owner = config.users.users.grafana.name;
       group = config.users.users.grafana.group;
+      restartUnits = [ "grafana.service" ];
     };
 
-    sops.secrets."services/grafana/secret_key" = {
-      sopsFile = ./secrets.yaml;
+    rv32ima.secrets.templates."grafana/secret_key" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/grafana" -}}{{ .Data.data.secret_key }}{{- end -}}'';
       owner = config.users.users.grafana.name;
       group = config.users.users.grafana.group;
+      restartUnits = [ "grafana.service" ];
     };
 
     services.grafana.enable = true;
@@ -36,14 +38,14 @@
         enable_gzip = true;
       };
 
-      security.secret_key = "$__file{${config.sops.secrets."services/grafana/secret_key".path}}";
+      security.secret_key = "$__file{${config.rv32ima.secrets.templates."grafana/secret_key".path}}";
 
       "auth.generic_oauth" = {
         enabled = true;
         allow_sign_up = true;
         auto_login = true;
         client_id = "dd4efe4bf9d92db1e95231ae158d4adc";
-        client_secret = "$__file{${config.sops.secrets."services/grafana/client_secret".path}}";
+        client_secret = "$__file{${config.rv32ima.secrets.templates."grafana/client_secret".path}}";
         scopes = "openid profile email";
         allow_assign_grafana_admin = true;
         auth_url = "https://tsidp.tail09d5b.ts.net/authorize";

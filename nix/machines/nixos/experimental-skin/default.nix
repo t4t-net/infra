@@ -38,6 +38,10 @@
 
     rv32ima.machine.impermanence.enable = true;
     rv32ima.machine.audioProduction.enable = true;
+    rv32ima.secrets = {
+      enable = true;
+      authMethod = "approle";
+    };
     rv32ima.machine.impermanence.extraPersistDirectories = [
       {
         path = /var/lib/sbctl;

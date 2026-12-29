@@ -1,8 +1,9 @@
 { config, pkgs, ... }:
 {
   config = {
-    sops.secrets."services/unpackerr/environment" = {
-      sopsFile = ./secrets.yaml;
+    rv32ima.secrets.templates."unpackerr/environment" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/unpackerr" -}}{{ .Data.data.environment }}{{- end -}}'';
+      restartUnits = [ "podman-unpackerr.service" ];
     };
 
     virtualisation.oci-containers.containers.unpackerr =
@@ -277,11 +278,11 @@
         image = "golift/unpackerr:latest";
         autoStart = true;
         environmentFiles = [
-          config.sops.secrets."services/unpackerr/environment".path
+          config.rv32ima.secrets.templates."unpackerr/environment".path
         ];
         volumes = [
           "/media:/media"
-          "${cfg}/config:/config"
+          "${cfg}/config:/config:ro"
         ];
       };
     networking.firewall.interfaces."podman0".allowedTCPPorts = [

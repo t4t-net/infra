@@ -7,25 +7,14 @@
 }:
 let
   cfg = config.rv32ima.services.cratehound;
-  useBao = config.rv32ima.secrets.enable or false;
   host = config.networking.hostName;
-  lidarrKeyPath =
-    if useBao then
-      config.rv32ima.secrets.templates."cratehound/lidarr-api-key".path
-    else
-      config.sops.secrets."services/soularr/lidarr-api-key".path;
-  soulseekKeyPath =
-    if useBao then
-      config.rv32ima.secrets.templates."cratehound/soulseek-api-key".path
-    else
-      config.sops.secrets."services/soularr/soulseek-api-key".path;
+  lidarrKeyPath = config.rv32ima.secrets.templates."cratehound/lidarr-api-key".path;
+  soulseekKeyPath = config.rv32ima.secrets.templates."cratehound/soulseek-api-key".path;
   discordWebhookPath =
     if cfg.discordWebhookUrlFile != null then
       cfg.discordWebhookUrlFile
-    else if useBao then
-      config.rv32ima.secrets.templates."cratehound/discord-webhook-url".path
     else
-      config.sops.secrets."services/soularr/discord-webhook-url".path;
+      config.rv32ima.secrets.templates."cratehound/discord-webhook-url".path;
 in
 {
   imports = [
@@ -57,12 +46,6 @@ in
       type = lib.types.str;
       default = "lidarr";
       description = "Group under which cratehound runs.";
-    };
-
-    secretsFile = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
-      default = null;
-      description = "Path to the sops YAML file containing lidarr-api-key and soulseek-api-key (when not using OpenBao).";
     };
 
     tailscaleServiceName = lib.mkOption {
@@ -106,25 +89,7 @@ in
       }
     ];
 
-    sops.secrets = lib.mkIf (!useBao) {
-      "services/soularr/lidarr-api-key" = {
-        sopsFile = cfg.secretsFile;
-        owner = cfg.user;
-        group = cfg.group;
-      };
-      "services/soularr/soulseek-api-key" = {
-        sopsFile = cfg.secretsFile;
-        owner = cfg.user;
-        group = cfg.group;
-      };
-      "services/soularr/discord-webhook-url" = {
-        sopsFile = cfg.secretsFile;
-        owner = cfg.user;
-        group = cfg.group;
-      };
-    };
-
-    rv32ima.secrets.templates = lib.mkIf useBao (
+    rv32ima.secrets.templates =
       {
         "cratehound/lidarr-api-key" = {
           contents = ''{{- with secret "kv/data/${host}/cratehound" -}}{{ .Data.data.lidarr_api_key }}{{- end -}}'';
@@ -146,8 +111,7 @@ in
           group = cfg.group;
           restartUnits = [ "cratehound.service" ];
         };
-      }
-    );
+      };
 
     systemd.tmpfiles.settings."10-cratehound-downloads" = {
       "${cfg.tidalDownloadDir}".d = {

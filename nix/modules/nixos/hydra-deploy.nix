@@ -12,6 +12,7 @@ let
   cfg = config.rv32ima.machine.hydraDeploy;
   hostName = config.networking.hostName;
   discordSecret = "hydra-deploy/discord-webhook";
+  discordWebhookPath = config.rv32ima.secrets.templates.${discordSecret}.path;
   # node_exporter's textfile collector serves wat th agent writes here, so `zoomies status` reads
   # :9100/metrics instead of ssh'ing in as root every few seconds
   textfileDir = "/var/lib/prometheus-node-exporter-text-files";
@@ -58,7 +59,7 @@ let
       ALLOW_REBOOT=${lib.boolToString cfg.allowReboot}
       WINDOW_LOWER=${lib.escapeShellArg cfg.rebootWindow.lower}
       WINDOW_UPPER=${lib.escapeShellArg cfg.rebootWindow.upper}
-      DISCORD_WEBHOOK_FILE=${lib.escapeShellArg (lib.optionalString cfg.discord.enable config.sops.secrets.${discordSecret}.path)}
+      DISCORD_WEBHOOK_FILE=${lib.escapeShellArg (lib.optionalString cfg.discord.enable discordWebhookPath)}
       # the last path *we* switched to, so a manual colmena apply sticks until hydra has something
       # newer instead of getting reverted on the next tick (or after a reboot). a gc root and not a
       # file in /var/lib, since impermanence wipes that but /nix always survives
@@ -311,10 +312,10 @@ in
       description = "Ping discord after every switch, and once when a reboot is pending.";
     };
 
-    discord.sopsFile = lib.mkOption {
-      type = lib.types.path;
-      default = ../../secrets/hydra-deploy.yaml;
-      description = "Sops file holding the webhook under `discord-webhook`. Override it for boxes that shouldn't hold the fleet's shared webhook.";
+    discord.secretPath = lib.mkOption {
+      type = lib.types.str;
+      default = "kv/data/shared/hydra-deploy";
+      description = "OpenBao KV v2 data path holding the webhook under `discord_webhook`.";
     };
 
     rebootWindow = {
@@ -335,9 +336,8 @@ in
       "--collector.textfile.directory=${textfileDir}"
     ];
 
-    sops.secrets.${discordSecret} = lib.mkIf cfg.discord.enable {
-      inherit (cfg.discord) sopsFile;
-      key = "discord-webhook";
+    rv32ima.secrets.templates.${discordSecret} = lib.mkIf cfg.discord.enable {
+      contents = ''{{- with secret "${cfg.discord.secretPath}" -}}{{ .Data.data.discord_webhook }}{{- end -}}'';
     };
 
     systemd.services.hydra-deploy = {

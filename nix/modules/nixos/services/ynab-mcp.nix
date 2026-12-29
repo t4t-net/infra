@@ -9,19 +9,13 @@ let
 in
 {
   config = {
-    # th oauth app's client id + secret. th refresh token isnt in sops, it may rotate on every
-    # refresh, so it lives in th unit's state dir. ellie connects it thru iris (ynab_auth_start),
-    # or w packages/ynab-mcp/bootstrap.sh if iris herself is broken
-    sops.secrets = lib.genAttrs [ "ynab-mcp/client_id" "ynab-mcp/client_secret" ] (name: {
-      sopsFile = ../../../machines/nixos/iris/secrets/ynab-mcp.yaml;
-      key = lib.removePrefix "ynab-mcp/" name;
-    });
-
     # not in hermes/env, cuz thats readable from her container
-    sops.templates."ynab-mcp/env" = {
-      content = ''
-        YNAB_CLIENT_ID=${config.sops.placeholder."ynab-mcp/client_id"}
-        YNAB_CLIENT_SECRET=${config.sops.placeholder."ynab-mcp/client_secret"}
+    rv32ima.secrets.templates."ynab-mcp/env" = {
+      contents = ''
+        {{- with secret "kv/data/${config.networking.hostName}/ynab-mcp" -}}
+        YNAB_CLIENT_ID={{ .Data.data.client_id }}
+        YNAB_CLIENT_SECRET={{ .Data.data.client_secret }}
+        {{- end -}}
       '';
       restartUnits = [ "ynab-mcp.service" ];
     };
@@ -43,7 +37,7 @@ in
       };
       serviceConfig = {
         ExecStart = "${lib.getExe pkgs.rv32ima.ynab-mcp} --host 127.0.0.1 --port ${toString port}";
-        EnvironmentFile = config.sops.templates."ynab-mcp/env".path;
+        EnvironmentFile = config.rv32ima.secrets.templates."ynab-mcp/env".path;
         Restart = "on-failure";
         DynamicUser = true;
         StateDirectory = "ynab-mcp";

@@ -14,21 +14,22 @@
       }
     ];
 
-    sops.secrets."services/soulseek/environment" = {
-      sopsFile = ./secrets.yaml;
+    rv32ima.secrets.templates."soulseek/environment" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/soulseek" -}}{{ .Data.data.environment }}{{- end -}}'';
+      restartUnits = [ "pawsoul.service" ];
     };
 
-    sops.secrets."services/pawsoul/discord-webhook-url" = {
-      key = "services/soularr/discord-webhook-url";
-      sopsFile = ../soularr/secrets.yaml;
+    rv32ima.secrets.templates."pawsoul/discord-webhook-url" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/soulseek" -}}{{ .Data.data.discord_webhook_url }}{{- end -}}'';
       owner = "pawsoul";
       group = "pawsoul";
+      restartUnits = [ "pawsoul.service" ];
     };
 
     services.pawsoul = {
       enable = true;
       openFirewall = true;
-      environmentFile = config.sops.secrets."services/soulseek/environment".path;
+      environmentFile = config.rv32ima.secrets.templates."soulseek/environment".path;
       settings = {
         server.listen = "127.0.0.1:5030";
         soulseek = {
@@ -49,7 +50,7 @@
         chat.enabled = true;
         alerts = {
           hostname = config.networking.hostName;
-          discord_webhook_url_file = config.sops.secrets."services/pawsoul/discord-webhook-url".path;
+          discord_webhook_url_file = config.rv32ima.secrets.templates."pawsoul/discord-webhook-url".path;
         };
       };
     };

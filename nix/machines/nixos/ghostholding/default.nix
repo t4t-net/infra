@@ -17,6 +17,10 @@
 
   config = {
     rv32ima.machine.impermanence.enable = true;
+    rv32ima.secrets = {
+      enable = true;
+      proxy = "http://localhost:1055";
+    };
 
     services.getty.autologinUser = "root";
 

@@ -5,11 +5,17 @@
   lib,
   ...
 }:
+let
+  useBao = config.rv32ima.secrets.enable;
+  pwPath = config.rv32ima.secrets.templates."users/chloe/password".path;
+in
 {
   config = {
-    sops.secrets."users/chloe/password" = {
-      neededForUsers = true;
-      sopsFile = ./secrets/password.yaml;
+    rv32ima.secrets.templates."users/chloe/password" = lib.mkIf useBao {
+      contents = ''{{- with secret "kv/data/shared/users" -}}{{ .Data.data.chloe_password }}{{- end -}}'';
+      postCommands = [
+        ''printf 'chloe:%s\n' "$(${pkgs.coreutils}/bin/cat ${lib.escapeShellArg pwPath})" | ${pkgs.shadow}/bin/chpasswd -e''
+      ];
     };
 
     users.users."chloe" = {
@@ -24,7 +30,7 @@
         "trusted"
       ];
       isNormalUser = true;
-      hashedPasswordFile = config.sops.secrets."users/chloe/password".path;
+      hashedPasswordFile = lib.mkIf useBao pwPath;
     };
   };
 

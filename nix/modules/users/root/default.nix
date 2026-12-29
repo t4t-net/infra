@@ -1,12 +1,19 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
+let
+  useBao = config.rv32ima.secrets.enable;
+  pwPath = config.rv32ima.secrets.templates."users/root/password".path;
+in
 {
-  sops.secrets."users/root/password" = {
-    neededForUsers = true;
-    sopsFile = ./secrets/password.yaml;
+  rv32ima.secrets.templates."users/root/password" = lib.mkIf useBao {
+    contents = ''{{- with secret "kv/data/shared/users" -}}{{ .Data.data.root_password }}{{- end -}}'';
+    postCommands = [
+      ''printf 'root:%s\n' "$(${pkgs.coreutils}/bin/cat ${lib.escapeShellArg pwPath})" | ${pkgs.shadow}/bin/chpasswd -e''
+    ];
   };
 
   users.users."root" = {
@@ -19,6 +26,6 @@
       "me@ellie.fm"
     ];
     createHome = true;
-    hashedPasswordFile = config.sops.secrets."users/root/password".path;
+    hashedPasswordFile = lib.mkIf useBao pwPath;
   };
 }

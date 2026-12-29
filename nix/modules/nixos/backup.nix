@@ -6,17 +6,21 @@
 }:
 let
   cfg = config.rv32ima.machine.backup;
+  hostName = config.networking.hostName;
 
   secretOpts = {
-    sopsFile = cfg.secretsFile;
     owner = config.users.users."restic".name;
     group = config.users.users."restic".group;
     mode = "0440";
   };
 
-  secretPath = name: config.sops.secrets.${name}.path;
+  baoKeyFor =
+    passwordSecret:
+    lib.replaceStrings [ "/" "-" ] [ "_" "_" ] (lib.removePrefix "services/restic/" passwordSecret);
 
-  rcloneConfig = config.sops.templates."services/restic/rclone.conf".path;
+  secretPath = name: config.rv32ima.secrets.templates.${name}.path;
+
+  rcloneConfig = config.rv32ima.secrets.templates."services/restic/rclone.conf".path;
 
   # ssh-keyscan fm2606.rsync.net
   knownHosts = pkgs.writeText "rsync.net-known_hosts" ''
@@ -28,11 +32,6 @@ in
 {
   options = {
     rv32ima.machine.backup.enable = lib.mkEnableOption "restic backups";
-
-    rv32ima.machine.backup.secretsFile = lib.mkOption {
-      type = lib.types.path;
-      description = "sops file holding the rclone secrets and each directory's restic password";
-    };
 
     rv32ima.machine.backup.repositoryBase = lib.mkOption {
       type = lib.types.str;
@@ -136,39 +135,49 @@ in
         ]
         ++ lib.optional (cfg.metrics.directory != null) "restic-exporter";
 
-        sops.secrets = {
-          # crypt passwords are rclone-obscured, same as they'd appear in a hand-written rclone.conf
-          "services/restic/rclone/password" = secretOpts;
-          "services/restic/rclone/password2" = secretOpts;
-          "services/restic/rclone/sshKey" = secretOpts;
-        }
-        // lib.concatMapAttrs (_: dir: { ${dir.passwordSecret} = secretOpts; }) cfg.directories;
+        rv32ima.secrets.templates =
+          {
+            "services/restic/rclone/sshKey" = {
+              inherit (secretOpts) owner group mode;
+              contents = ''{{- with secret "kv/data/shared/restic" -}}{{ .Data.data.rclone_ssh_key }}{{- end -}}'';
+            };
+            "services/restic/rclone.conf" = {
+              inherit (secretOpts) owner group mode;
+              contents = ''
+                {{- with secret "kv/data/shared/restic" -}}
+                [secret]
+                type = crypt
+                remote = chunker:
+                password = {{ .Data.data.rclone_password }}
+                password2 = {{ .Data.data.rclone_password2 }}
 
-        sops.templates."services/restic/rclone.conf" = {
-          inherit (secretOpts) owner group mode;
-          content = ''
-            [secret]
-            type = crypt
-            remote = chunker:
-            password = ${config.sops.placeholder."services/restic/rclone/password"}
-            password2 = ${config.sops.placeholder."services/restic/rclone/password2"}
+                [chunker]
+                type = chunker
+                remote = rsync:.
+                chunk_size = 1Gi
 
-            [chunker]
-            type = chunker
-            remote = rsync:.
-            chunk_size = 1Gi
-
-            [rsync]
-            type = sftp
-            host = fm2606.rsync.net
-            user = fm2606
-            key_file = ${secretPath "services/restic/rclone/sshKey"}
-            known_hosts_file = ${knownHosts}
-            shell_type = unix
-            md5sum_command = md5 -r
-            sha1sum_command = sha1 -r
-          '';
-        };
+                [rsync]
+                type = sftp
+                host = fm2606.rsync.net
+                user = fm2606
+                key_file = ${secretPath "services/restic/rclone/sshKey"}
+                known_hosts_file = ${knownHosts}
+                shell_type = unix
+                md5sum_command = md5 -r
+                sha1sum_command = sha1 -r
+                {{- end -}}
+              '';
+            };
+          }
+          // lib.concatMapAttrs (
+            _: dir:
+            {
+              ${dir.passwordSecret} = {
+                inherit (secretOpts) owner group mode;
+                contents = ''{{- with secret "kv/data/${hostName}/restic" -}}{{ .Data.data.${baoKeyFor dir.passwordSecret} }}{{- end -}}'';
+              };
+            }
+          ) cfg.directories;
 
         services.restic.backups = lib.mapAttrs (
           _: dir:

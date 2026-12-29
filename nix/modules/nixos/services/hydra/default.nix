@@ -29,22 +29,30 @@ in
       }
     ];
 
-    sops.secrets."services/hydra/r2" = {
-      sopsFile = ./secrets.yaml;
+    rv32ima.secrets.templates."hydra/r2" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/hydra" -}}{{ .Data.data.r2 }}{{- end -}}'';
       owner = "root";
       group = "root";
+      restartUnits = [ "hydra-queue-runner.service" ];
     };
 
-    sops.secrets."services/hydra/smtp-password" = {
-      sopsFile = ./secrets.yaml;
-      owner = "root";
-      group = "root";
-    };
-
-    sops.secrets."services/hydra/nix-signing-key" = {
-      sopsFile = ./secrets.yaml;
+    rv32ima.secrets.templates."hydra/nix-signing-key" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/hydra" -}}{{ .Data.data.nix_signing_key }}{{- end -}}'';
       owner = "hydra-queue-runner";
       group = "nogroup";
+      restartUnits = [ "hydra-queue-runner.service" ];
+    };
+
+    rv32ima.secrets.templates."hydra/smtp" = {
+      contents = ''
+        {{- with secret "kv/data/${config.networking.hostName}/hydra" -}}
+        EMAIL_SENDER_TRANSPORT_sasl_username=me@ellie.fm
+        EMAIL_SENDER_TRANSPORT_sasl_password={{ .Data.data.smtp_password }}
+        EMAIL_SENDER_TRANSPORT_port=587
+        EMAIL_SENDER_TRANSPORT_ssl=starttls
+        {{- end -}}
+      '';
+      restartUnits = [ "hydra-notify.service" ];
     };
 
     services.hydra = {
@@ -78,7 +86,7 @@ in
         evaluator_workers = 4
         evaluator_max_memory_size = 4096
         store_uri = s3://rv32ima-nix-store?secret-key=${
-          config.sops.secrets."services/hydra/nix-signing-key".path
+          config.rv32ima.secrets.templates."hydra/nix-signing-key".path
         }&endpoint=359f72dd5610ef51b6f186e0818ab188.r2.cloudflarestorage.com&region=auto&compression=zstd
         max_db_connections = 64
       '';
@@ -88,26 +96,17 @@ in
     # postgres' default of 100 (97 after superuser reservations) got exhausted
     services.postgresql.settings.max_connections = 150;
 
-    sops.templates."services/hydra/smtp" = {
-      content = ''
-        EMAIL_SENDER_TRANSPORT_sasl_username=me@ellie.fm
-        EMAIL_SENDER_TRANSPORT_sasl_password=${config.sops.placeholder."services/hydra/smtp-password"}
-        EMAIL_SENDER_TRANSPORT_port=587
-        EMAIL_SENDER_TRANSPORT_ssl=starttls
-      '';
-    };
-
     # builds (local, hydra's, and remote ones over ssh) all run under nix-daemon.service, so this
     # throttles them before the box gets tight enough for the oom killer to pick postgres or the
     # evaluator. leaves ~14G for hydra, postgres and everything else
     systemd.services.nix-daemon.serviceConfig.MemoryHigh = "48G";
 
     systemd.services.hydra-notify = {
-      serviceConfig.EnvironmentFile = "${config.sops.templates."services/hydra/smtp".path}";
+      serviceConfig.EnvironmentFile = "${config.rv32ima.secrets.templates."hydra/smtp".path}";
     };
 
     systemd.services.hydra-queue-runner = {
-      serviceConfig.EnvironmentFile = "${config.sops.secrets."services/hydra/r2".path}";
+      serviceConfig.EnvironmentFile = "${config.rv32ima.secrets.templates."hydra/r2".path}";
     };
 
     # the queue runner spawns ssh to remote builders as hydra-queue-runner, not root, so it has

@@ -61,12 +61,12 @@ let
       # same bucket, key nd settings as hydra's store_uri, so during cutover both upload identical
       # signed paths nd it doesnt matter which one got there first
       store_uri = "s3://rv32ima-nix-store?secret-key=${
-        config.sops.secrets."zoomies/nix-signing-key".path
+        config.rv32ima.secrets.templates."zoomies/nix-signing-key".path
       }&endpoint=359f72dd5610ef51b6f186e0818ab188.r2.cloudflarestorage.com&region=auto&compression=zstd";
       # 16G soft GC cap (matches old 4x4G nix-eval-jobs budget); keeps fix from swapping on 62G box
       eval_max_memory_mb = 16384;
       discord_webhook_file =
-        if cfg.discord.enable then config.sops.secrets."zoomies/discord-webhook".path else null;
+        if cfg.discord.enable then config.rv32ima.secrets.templates."zoomies/discord-webhook".path else null;
       public_url = cfg.publicUrl;
       keep_runs = 50;
     }
@@ -133,21 +133,18 @@ in
 
     # th same secrets hydra uses, under their own names so zoomies can own its copies. th signing key
     # is wat makes cache.t4t.net trust th paths, so its only readable by zoomies
-    sops.secrets."zoomies/r2" = {
-      sopsFile = ./hydra/secrets.yaml;
-      key = "services/hydra/r2";
+    rv32ima.secrets.templates."zoomies/r2" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/zoomies" -}}{{ .Data.data.r2 }}{{- end -}}'';
       owner = "zoomies";
       group = "zoomies";
     };
-    sops.secrets."zoomies/nix-signing-key" = {
-      sopsFile = ./hydra/secrets.yaml;
-      key = "services/hydra/nix-signing-key";
+    rv32ima.secrets.templates."zoomies/nix-signing-key" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/zoomies" -}}{{ .Data.data.nix_signing_key }}{{- end -}}'';
       owner = "zoomies";
       group = "zoomies";
     };
-    sops.secrets."zoomies/discord-webhook" = lib.mkIf cfg.discord.enable {
-      sopsFile = ../../../secrets/hydra-deploy.yaml;
-      key = "discord-webhook";
+    rv32ima.secrets.templates."zoomies/discord-webhook" = lib.mkIf cfg.discord.enable {
+      contents = ''{{- with secret "kv/data/shared/hydra-deploy" -}}{{ .Data.data.discord_webhook }}{{- end -}}'';
       owner = "zoomies";
       group = "zoomies";
     };
@@ -178,7 +175,7 @@ in
         ExecStartPre = ensurePublic;
         ExecStart = "${lib.getExe cfg.package} run --config ${configFile}";
         # AWS_* 4 th s3 store
-        EnvironmentFile = config.sops.secrets."zoomies/r2".path;
+        EnvironmentFile = config.rv32ima.secrets.templates."zoomies/r2".path;
         User = "zoomies";
         Group = "zoomies";
         # th flake fetcher cache. fine 2 lose on reboot

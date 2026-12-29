@@ -39,6 +39,7 @@
     networking.hostId = "9cb2e809";
 
     rv32ima.machine.tailscale.enable = true;
+    rv32ima.secrets.enable = true;
 
     # no luks on th droplet, so it can reboot for kernels on its own
     rv32ima.machine.hydraDeploy = {
@@ -66,7 +67,6 @@
     # reuses th password from unmusique's restic.yaml (separate repo under restic/monitoring/*)
     rv32ima.machine.backup = {
       enable = true;
-      secretsFile = ./secrets/restic.yaml;
       directories = {
         "postgresql" = {
           path = config.services.postgresqlBackup.location;

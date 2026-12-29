@@ -38,6 +38,7 @@
     networking.hostId = "1af5b3bb";
 
     rv32ima.machine.tailscale.enable = true;
+    rv32ima.secrets.enable = true;
 
     # no luks on the droplet, so it can reboot for kernels on its own
     rv32ima.machine.hydraDeploy = {
@@ -55,7 +56,6 @@
     # reuses th one password that's already in restic.yaml
     rv32ima.machine.backup = {
       enable = true;
-      secretsFile = ./secrets/restic.yaml;
       directories."postgresql" = {
         path = config.services.postgresqlBackup.location;
         passwordSecret = "services/restic/persist/password";

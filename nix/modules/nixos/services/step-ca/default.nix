@@ -13,11 +13,12 @@ let
 in
 {
   config = {
-    sops.templates."services/step-ca/config" = {
-      content = configContent;
+    rv32ima.secrets.templates."step-ca/config" = {
+      contents = ''{{- with secret "kv/data/${config.networking.hostName}/step-ca" -}}${configContent}{{- end -}}'';
       owner = "step-ca";
       group = "step-ca";
       mode = "0400";
+      restartUnits = [ "step-ca.service" ];
     };
 
     rv32ima.machine.impermanence.extraPersistDirectories = [
@@ -28,18 +29,6 @@ in
         group = "postgres";
       }
     ];
-
-    sops.secrets."services/step-ca/environment" = {
-      sopsFile = ./secrets.yaml;
-    };
-
-    sops.secrets."services/step-ca/google-oauth/client-id" = {
-      sopsFile = ./secrets.yaml;
-    };
-
-    sops.secrets."services/step-ca/google-oauth/client-secret" = {
-      sopsFile = ./secrets.yaml;
-    };
 
     systemd.services."step-ca" = {
       wantedBy = [ "multi-user.target" ];
@@ -52,7 +41,8 @@ in
         Group = "step-ca";
         UMask = "0077";
         Environment = "HOME=%S/step-ca";
-        EnvironmentFile = config.sops.secrets."services/step-ca/environment".path;
+        # purely local on cert-authority (AWS KMS creds 4 CA keys), never committed 2 git
+        EnvironmentFile = "/etc/step-ca/environment";
         WorkingDirectory = ""; # override upstream
         ReadWritePaths = ""; # override upstream
         AmbientCapabilities = "CAP_NET_BIND_SERVICE";
@@ -60,7 +50,7 @@ in
 
         ExecStart = [
           "" # override upstream
-          "${pkgs.step-ca}/bin/step-ca ${config.sops.templates."services/step-ca/config".path}"
+          "${pkgs.step-ca}/bin/step-ca ${config.rv32ima.secrets.templates."step-ca/config".path}"
         ];
 
         # ProtectProc = "invisible"; # not supported by upstream yet
@@ -205,8 +195,8 @@ in
             {
               type = "OIDC";
               name = "google";
-              clientID = "${config.sops.placeholder."services/step-ca/google-oauth/client-id"}";
-              clientSecret = "${config.sops.placeholder."services/step-ca/google-oauth/client-secret"}";
+              clientID = "{{ .Data.data.google_oauth_client_id }}";
+              clientSecret = "{{ .Data.data.google_oauth_client_secret }}";
               configurationEndpoint = "https://accounts.google.com/.well-known/openid-configuration";
               admins = [ "me@ellie.fm" ];
               domains = [ "ellie.fm" ];

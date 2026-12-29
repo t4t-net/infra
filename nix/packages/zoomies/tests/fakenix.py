@@ -34,15 +34,34 @@ def fake_world(rev, jobs, crash_on=None, eval_rc=0):
             raise Boom(" ".join(argv))
         if argv[:2] == ["git", "ls-remote"]:
             return done(argv, out=f"{world['rev']}\trefs/heads/main\n")
-        if argv[0] == "nix-eval-jobs":
-            lines = ["warning: some noise"]
+        if argv[:2] == ["git", "init"]:
+            (Path(argv[-1]) / ".git").mkdir(parents=True, exist_ok=True)
+            return done(argv)
+        if argv[:2] == ["git", "-C"]:
+            return done(argv)
+        if argv[:2] == ["fix", "eval"]:
+            if "--json" in argv:
+                rc = world["eval_rc"]
+                if rc != 0:
+                    return done(argv, rc=rc, out="", err="eval stderr")
+                tree = {}
+                for j in world["jobs"]:
+                    leaf = ({"_zoomies_error": True} if j["eval_error"]
+                            else {"_zoomies_job": True, "drvPath": j["drv"], "outputs": {"out": j["out"]}})
+                    if "/" in j["name"] or j["name"].startswith("."):
+                        tree[j["name"]] = leaf
+                    else:
+                        cur = tree
+                        parts = j["name"].split(".")
+                        for p in parts[:-1]:
+                            cur = cur.setdefault(p, {})
+                        cur[parts[-1]] = leaf
+                return done(argv, rc=0, out=json.dumps(tree) + "\n")
+            expr = argv[argv.index("-E") + 1]
             for j in world["jobs"]:
-                if j["eval_error"]:
-                    lines.append(json.dumps({"attr": j["name"], "error": j["eval_error"]}))
-                else:
-                    lines.append(json.dumps({"attr": j["name"], "drvPath": j["drv"], "outputs": {"out": j["out"]}}))
-            rc = world["eval_rc"]
-            return done(argv, rc=rc, out="\n".join(lines) + "\n", err="eval stderr" if rc else "")
+                if j["eval_error"] and all(json.dumps(p) in expr for p in j["name"].split(".")):
+                    return done(argv, rc=1, err=j["eval_error"])
+            return done(argv, rc=1, err="unknown job error")
         if argv[:2] == ["nix", "build"]:
             for j in world["jobs"]:
                 if f"{j['drv']}^*" in argv and j["build_ok"]:

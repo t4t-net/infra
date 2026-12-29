@@ -70,9 +70,11 @@ a systemd timer on psychoboost (every ~2 min) runs `zoomies run`:
    nothing inbound, nd 1-2 min is as fast as hydra is today.)
 2. new commit → new run id = last id + 1, stored in `state/last-id`. every run gets a dir
    `runs/<id>/` w `run.json` (commit, start/end, per-job results) as it goes.
-3. eval: `nix-eval-jobs --flake github:t4t-net/infra/<rev>?dir=nix#hydraJobs` w workers nd a
-   memory cap like hydra's (4 x 4G). it streams 1 json line per job, so 1 broken job is just
-   an error 4 tht job nd th rest keep going.
+3. eval: shallow-fetch `<rev>` into a fixed checkout dir (`state/checkout`) nd run
+   `fix eval --incremental --read-write-mode --strict --json` w a parallel `builtins.mapAttrs`
+   walker on `path:<checkout>/nix`. keeping th checkout path fixed lets `--incremental` reuse th
+   same heap image across commits nd only re-eval changed files; 1 broken job is caught by
+   `builtins.tryEval` nd re-evaluated alone 4 its stderr trace.
 4. build: `nix build --keep-going` on th drvs. a job's result is th exit status of its own drv.
 5. upload: `nix copy --to <store uri w secret-key>` per successful job. signing happens here,
    same as hydra's `store_uri` today.
@@ -87,7 +89,7 @@ a run tht crashes halfway leaves `run.json` marked unfinished nd publishes nothi
 finish. th next tick starts over on th same commit (th id still goes up, ids r cheap).
 
 retries: `state/last-rev` only moves once a run counts. a crash, a whole-eval failure
-(nix-eval-jobs exits non-zero), or any upload-failed job means th next tick retries th same commit
+(fix eval exits non-zero), or any upload-failed job means th next tick retries th same commit
 w a new id (1 discord ping per commit 4 those); per-job eval errors nd build failures r real
 failures nd dont retry.
 

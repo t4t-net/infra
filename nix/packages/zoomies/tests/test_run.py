@@ -83,10 +83,11 @@ class TickTest(unittest.TestCase):
                          {"status": "ok", "drv": job("nixos.iris")["drv"], "path": job("nixos.iris")["out"], "log": None})
         self.assertEqual((self.state / "state" / "last-rev").read_text().strip(), REV1)
         self.assertEqual(Path.readlink(self.state / "gcroots" / "nixos.iris"), Path(job("nixos.iris")["out"]))
-        # eval flags + flake ref
-        ev = next(c for c in calls if c[0] == "nix-eval-jobs")
-        self.assertIn(f"git+https://github.com/t4t-net/infra?ref=main&rev={REV1}&dir=nix#hydraJobs", ev)
-        self.assertIn("--force-recurse", ev)
+        # eval flags + stable local checkout path 4 incremental heap reuse
+        ev = next(c for c in calls if c[:2] == ["fix", "eval"])
+        self.assertIn("--incremental", ev)
+        self.assertIn("--read-write-mode", ev)
+        self.assertIn(f"path:{self.state / 'state' / 'checkout' / 'nix'}", ev[ev.index("-E") + 1])
         # 1 discord ping w th link
         self.assertEqual(len(self.posts), 1)
         msg = json.loads(self.posts[0][1])["content"]
@@ -221,7 +222,7 @@ class TickTest(unittest.TestCase):
         self.assertEqual(self.tick(run), 0)
         self.assertEqual(self.run_json(1)["state"], "done")
         self.assertIn("eval stderr", (self.state / "public/runs/1/logs/eval.log").read_text())
-        self.assertIn("nix-eval-jobs exited 1", json.loads(self.posts[-1][1])["content"])
+        self.assertIn("fix eval exited 1", json.loads(self.posts[-1][1])["content"])
 
     def last_rev(self):
         p = self.state / "state" / "last-rev"

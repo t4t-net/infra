@@ -186,15 +186,16 @@
     },
     "fix": {
       "locked": {
-        "lastModified": 1797903998,
-        "narHash": "sha256-3Vk621WReHs8ZPjTtwJXZ58PmrnNfEZm9bHU9BhREIQ=",
-        "owner": "psyclyx",
+        "lastModified": 1798518731,
+        "narHash": "sha256-9DEvOzt2h4KUHOuFAI5ftgoLyRAaIgiQEYrRBxX4+Ec=",
+        "owner": "rv32ima",
         "repo": "fix",
-        "rev": "0f5758f5b8fa9e798b7a65f7c6b1955417f4da5d",
+        "rev": "6071beb91a263067f0c2674cfe812634ab874439",
         "type": "github"
       },
       "original": {
-        "owner": "psyclyx",
+        "owner": "rv32ima",
+        "ref": "fix-runcommand-double-free",
         "repo": "fix",
         "type": "github"
       }

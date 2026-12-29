@@ -22,8 +22,7 @@ def load_config(path):
     cfg.setdefault("branch", "main")
     cfg.setdefault("flake_dir", "")
     cfg.setdefault("flake_attr", "hydraJobs")
-    cfg.setdefault("eval_workers", 4)
-    cfg.setdefault("eval_max_memory_mb", 4096)
+    cfg.setdefault("eval_max_memory_mb", None)
     cfg.setdefault("discord_webhook_file", None)
     cfg.setdefault("public_url", "")
     cfg.setdefault("keep_runs", 50)
@@ -93,6 +92,91 @@ def flake_ref(repo, branch, rev, flake_dir, attr):
     return f"{base}?{q}#{attr}"
 
 
+def nix_str(s):
+    return json.dumps(s).replace("${", "\\${")
+
+
+def eval_expr(url, attr):
+    """walk th flake attr w mapAttrs (keeps every branch lazy so fix --strict --json fans out
+    across workers in parallel!), catching per-job throw/assert errors w builtins.tryEval"""
+    parts = " ".join(nix_str(p) for p in attr.split("."))
+    return f"""let
+  root = builtins.foldl' (s: k: s.${{k}}) (builtins.getFlake {nix_str(url)}) [ {parts} ];
+  walk = val:
+    let
+      isDrv = builtins.tryEval (builtins.isAttrs val && (val.type or null) == "derivation");
+    in
+    if !isDrv.success then
+      {{ _zoomies_error = true; }}
+    else if isDrv.value then
+      let
+        res = builtins.tryEval (
+          let
+            drv = val.drvPath;
+            outs = builtins.listToAttrs (map (o: {{ name = o; value = val.${{o}}.outPath; }}) (val.outputs or [ "out" ]));
+          in
+          builtins.seq drv (builtins.deepSeq outs {{ _zoomies_job = true; drvPath = drv; outputs = outs; }})
+        );
+      in
+      if res.success then res.value else {{ _zoomies_error = true; }}
+    else if builtins.isAttrs val then
+      builtins.mapAttrs (_: v:
+        let c = builtins.tryEval v;
+        in if c.success then walk c.value else {{ _zoomies_error = true; }}
+      ) val
+    else
+      null;
+in
+walk root"""
+
+
+def _flatten_jobs(node, prefix="", out=None):
+    if out is None:
+        out = {}
+    if not isinstance(node, dict):
+        return out
+    if node.get("_zoomies_error"):
+        if prefix:
+            out[prefix] = {"error": node["_zoomies_error"]}
+        return out
+    if node.get("_zoomies_job"):
+        if prefix:
+            out[prefix] = {"drvPath": node.get("drvPath"), "outputs": node.get("outputs")}
+        return out
+    for k, v in node.items():
+        p = f"{prefix}.{k}" if prefix else k
+        _flatten_jobs(v, p, out)
+    return out
+
+
+def eval_error_detail(run, url, attr, job):
+    """builtins.tryEval hides th error message, so re-eval just th failed job 2 get its trace"""
+    parts = " ".join(nix_str(p) for p in attr.split(".") + job.split("."))
+    expr = f"(builtins.foldl' (s: k: s.${{k}}) (builtins.getFlake {nix_str(url)}) [ {parts} ]).drvPath"
+    p = run(["fix", "eval", "--read-write-mode", "--no-progress", "--no-color", "-E", expr])
+    return (p.stderr or p.stdout).strip() or f"fix eval failed for {job} (exit {p.returncode})"
+
+
+def sync_checkout(run, repo, rev, checkout_dir):
+    """keep a stable local checkout path so fix --incremental hashes 2 th same heap image
+    across commits nd only re-evaluates files tht actually changed"""
+    checkout_dir = Path(checkout_dir)
+    checkout_dir.mkdir(parents=True, exist_ok=True)
+    if not (checkout_dir / ".git").exists():
+        p = run(["git", "init", "-q", str(checkout_dir)])
+        if p.returncode != 0:
+            return p.returncode, f"git init failed: {p.stderr}"
+    for argv in (
+        ["git", "-C", str(checkout_dir), "fetch", "--depth=1", repo, rev],
+        ["git", "-C", str(checkout_dir), "checkout", "-q", "--force", "FETCH_HEAD"],
+        ["git", "-C", str(checkout_dir), "clean", "-fdx", "-q"],
+    ):
+        p = run(argv)
+        if p.returncode != 0:
+            return p.returncode, f"{' '.join(argv)} failed: {p.stderr}"
+    return 0, ""
+
+
 # --- pipeline steps ---
 
 def ls_remote(run, repo, branch):
@@ -106,36 +190,37 @@ def ls_remote(run, repo, branch):
     raise RuntimeError(f"branch {branch} not found in {repo}")
 
 
-def evaluate(run, cfg, rev, roots_dir):
-    """nix-eval-jobs streams 1 json line per job, so 1 broken job is just an error 4 tht job.
-    returns (jobs, eval_rc, eval_stderr) where jobs = {attr: {"drv", "outputs"} or {"error"}}"""
-    argv = ["nix-eval-jobs",
-            "--flake", flake_ref(cfg["repo"], cfg["branch"], rev, cfg["flake_dir"], cfg["flake_attr"]),
-            "--workers", str(cfg["eval_workers"]),
-            "--max-memory-size", str(cfg["eval_max_memory_mb"]),
-            # hydraJobs is plain nested attrsets w no recurseForDerivations
-            "--force-recurse",
-            # roots so th drvs cant get gc'd between eval nd build
-            "--gc-roots-dir", str(roots_dir)]
+def evaluate(run, cfg, rev, checkout_dir):
+    """evaluate all jobs in 1 parallel incremental fix eval; returns (jobs, eval_rc, eval_stderr)
+    where jobs = {attr: {"drv", "outputs"} or {"error"}}"""
+    rc, err = sync_checkout(run, cfg["repo"], rev, checkout_dir)
+    if rc != 0:
+        return {}, rc, err
+    flake_path = Path(checkout_dir) / cfg["flake_dir"] if cfg["flake_dir"] else Path(checkout_dir)
+    url = f"path:{flake_path}"
+    argv = ["fix", "eval", "--incremental", "--read-write-mode", "--strict", "--json", "--no-progress", "--no-color"]
+    if cfg.get("eval_max_memory_mb"):
+        argv += ["--gc-budget", f"{cfg['eval_max_memory_mb']}m"]
+    argv += ["-E", eval_expr(url, cfg["flake_attr"])]
     p = run(argv)
+    if p.returncode != 0:
+        return {}, p.returncode, p.stderr
+    try:
+        tree = json.loads(p.stdout)
+    except json.JSONDecodeError as e:
+        return {}, 1, f"fix eval returned invalid json: {e}\n{p.stderr}"
+    if not isinstance(tree, dict):
+        return {}, 1, f"fix eval returned non-object json\n{p.stderr}"
+    raw = _flatten_jobs(tree)
     jobs = {}
-    for line in p.stdout.splitlines():
-        line = line.strip()
-        if not line.startswith("{"):
-            continue
-        try:
-            j = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        attr = j.get("attr")
-        if not attr:
-            continue
+    for attr, j in raw.items():
         if j.get("error"):
-            jobs[attr] = {"error": j["error"]}
+            err = j["error"] if isinstance(j["error"], str) else eval_error_detail(run, url, cfg["flake_attr"], attr)
+            jobs[attr] = {"error": err}
         elif j.get("drvPath") and j.get("outputs"):
             jobs[attr] = {"drv": j["drvPath"], "outputs": j["outputs"]}
         else:
-            jobs[attr] = {"error": "nix-eval-jobs gave no drvPath/outputs:\n" + line}
+            jobs[attr] = {"error": "fix eval gave no drvPath/outputs:\n" + json.dumps(j)}
     return jobs, p.returncode, p.stderr
 
 
@@ -194,7 +279,7 @@ def render_index(info, has_eval_log):
         path = html.escape(r.get("path") or "")
         rows.append(f"<tr><td>{html.escape(job)}</td><td>{html.escape(r['status'])}</td>"
                     f"<td>{log}</td><td><code>{path}</code></td></tr>")
-    eval_log = '<p><a href="logs/eval.log">nix-eval-jobs stderr</a></p>' if has_eval_log else ""
+    eval_log = '<p><a href="logs/eval.log">fix eval stderr</a></p>' if has_eval_log else ""
     return f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>zoomies run {info['run']}</title></head>
 <body>
@@ -218,7 +303,7 @@ def discord_message(info, public_url, eval_rc, retry):
         return f"zoomies run {info['run']} `{info['rev'][:12]}` crashed, see th journal on psychoboost. {link}"
     msg = f"zoomies run {info['run']} `{info['rev'][:12]}`: {len(ok)} ok, {len(failed)} failed"
     if eval_rc:
-        msg += f" (nix-eval-jobs exited {eval_rc})"
+        msg += f" (fix eval exited {eval_rc})"
     if failed:
         names = ", ".join(failed)
         if len(names) > 1500:
@@ -249,7 +334,7 @@ def prune(runs_dir, keep):
 
 # --- th tick ---
 
-def do_run(cfg, run, now, rid, rev, run_dir, info, write_run, roots_dir):
+def do_run(cfg, run, now, rid, rev, run_dir, info, write_run, checkout_dir):
     """eval → build → upload → gc root → publish. fills info["jobs"] w only final statuses,
     so a crash leaves run.json w just th jobs we actually know about"""
     state = Path(cfg["state_dir"])
@@ -270,7 +355,7 @@ def do_run(cfg, run, now, rid, rev, run_dir, info, write_run, roots_dir):
             log = f"logs/{job}.log"
         info["jobs"][job] = {"status": status, "drv": drv, "path": None, "log": log}
 
-    evaluated, eval_rc, eval_err = evaluate(run, cfg, rev, roots_dir)
+    evaluated, eval_rc, eval_err = evaluate(run, cfg, rev, checkout_dir)
     lap("eval")
     if eval_rc != 0:
         write_atomic(logs / "eval.log", eval_err)
@@ -378,12 +463,10 @@ def _tick_locked(cfg, run, now, post, state):
         write_json(run_dir / "run.json", info)
 
     write_run()
-    roots_dir = state / "state" / "eval-roots"
-    shutil.rmtree(roots_dir, ignore_errors=True)
-    roots_dir.mkdir(parents=True)
+    checkout_dir = state / "state" / "checkout"
     done = False
     try:
-        eval_rc = do_run(cfg, run, now, rid, rev, run_dir, info, write_run, roots_dir)
+        eval_rc = do_run(cfg, run, now, rid, rev, run_dir, info, write_run, checkout_dir)
         info["state"] = "done"
         info["finished_at"] = now()
         write_atomic(run_dir / "index.html", render_index(info, (run_dir / "logs" / "eval.log").exists()))
@@ -395,7 +478,6 @@ def _tick_locked(cfg, run, now, post, state):
             write_atomic(state / "state" / "last-rev", f"{rev}\n")
         done = True
     finally:
-        shutil.rmtree(roots_dir, ignore_errors=True)
         if not done:
             info["state"] = "crashed"
             info["finished_at"] = now()

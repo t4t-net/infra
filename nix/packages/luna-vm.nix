@@ -35,7 +35,7 @@ writers.writePython3Bin "luna-vm"
     SOCAT = "${socat}/bin/socat"
     DEFAULT_ICM = "${icm}/bin/icm"
     DEFAULT_OP_REF = "${defaultOpRef}"
-    DEFAULT_METRICS_HOST = "victoriametrics.tail09d5b.ts.net"
+    DEFAULT_METRICS_HOST = "vm.tail09d5b.ts.net"
     MICROVM_RUN = "${runner}/bin/microvm-run"
 
     # guest ends of th forwarded rex, icm, nd metrics sockets (dirs made 0700 luna by tmpfiles in luna-sandbox.nix)

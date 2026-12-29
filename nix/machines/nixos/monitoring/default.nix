@@ -51,7 +51,7 @@
           "tag:infra" = [ "autogroup:admin" ];
           "tag:monitoring" = [ "autogroup:admin" ];
         };
-        autoApprovers.services."svc:victoriametrics" = [ "tag:monitoring" ];
+        autoApprovers.services."svc:vm" = [ "tag:monitoring" ];
         grants = [
           # tsidp runs here nd everyone on th tailnet needs 2 reach it
           {

@@ -116,7 +116,7 @@ in
       };
     };
 
-    rv32ima.machine.tailscale.services.victoriametrics = {
+    rv32ima.machine.tailscale.services.vm = {
       port = 8427;
       targetUnit = "vmauth.service";
     };

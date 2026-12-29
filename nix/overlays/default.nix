@@ -2,7 +2,34 @@
 final: prev:
 let
   inherit (prev.stdenv.hostPlatform) system;
-  fix = inputs.fix.packages.${system}.default;
+  # patch ziggit in-tree 2 accept git 2.48+'s extensions.relativeWorktrees until upstream supports it.
+  # --system forces zig 2 load every dep from our patched dir instead of re-fetching on hash mismatch
+  fix = inputs.fix.packages.${system}.default.overrideAttrs (_: {
+    postConfigure = ''
+      sysdeps="$NIX_BUILD_TOP/zig-system"
+      mkdir -p "$sysdeps"
+      patched=0
+      for f in "$zigDeps"/*; do
+        base=$(basename "$f")
+        if [[ "$base" == *.tar.gz ]]; then
+          name="''${base%.tar.gz}"
+          mkdir -p "$sysdeps/$name"
+          tar -xzf "$f" --strip-components=1 -C "$sysdeps/$name"
+        else
+          name="$base"
+          cp -r --no-preserve=mode "$f" "$sysdeps/$name"
+        fi
+        if [[ "$name" == ziggit-* ]]; then
+          substituteInPlace "$sysdeps/$name/lib/ziggit-repo/Repository.zig" \
+            --replace-fail 'const known_extensions = [_][]const u8{"objectformat"};' \
+                           'const known_extensions = [_][]const u8{ "objectformat", "relativeworktrees" };'
+          patched=1
+        fi
+      done
+      test "$patched" -eq 1
+      zigBuildFlagsArray+=(--system "$sysdeps")
+    '';
+  });
   packagesDir = prev.lib.makeScope (extra: prev.newScope ({ inherit inputs fix; } // extra)) (
     self:
     (prev.lib.packagesFromDirectoryRecursive {

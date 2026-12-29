@@ -745,11 +745,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798512345,
-        "narHash": "sha256-gONB1jU64KbjckpVwEd+brW9HZ0eFXBX67DG1UXdEeg=",
+        "lastModified": 1798522769,
+        "narHash": "sha256-U98Bu4jyHtmIWTCFqmYYZkC1WxHvIXyuqeSveftbzI8=",
         "owner": "rv32ima",
         "repo": "pawsoul",
-        "rev": "d9b2cb8c834a427d0436ca54252e0dc2c716472b",
+        "rev": "3084baf7de570d6ee4872176a5d42f0a3d1e6352",
         "type": "github"
       },
       "original": {

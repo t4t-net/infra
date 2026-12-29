@@ -91,6 +91,7 @@
     };
 
     services.prometheus.exporters.node.enable = true;
+    services.prometheus.exporters.smartctl.enable = true;
 
     services.openssh.enable = true;
     services.openssh.openFirewall = false;

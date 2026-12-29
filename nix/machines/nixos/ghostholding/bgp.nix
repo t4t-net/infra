@@ -22,8 +22,16 @@ in
     enable = true;
     settings.rtr-listen = [ "127.0.0.1:${toString rtrPort}" ];
     # /status (per-repo fetch times, vrp counts) and /metrics. localhost only,
-    # curl it over ssh
+    # reachable via userspace tailscale from monitoring (or curl over ssh)
     settings.http-listen = [ "127.0.0.1:8323" ];
+  };
+
+  # export BIRD 3 BGP/RPKI protocol state nd prefix counts on loopback (scraped over userspace tailscale)
+  services.prometheus.exporters.bird = {
+    enable = true;
+    listenAddress = "127.0.0.1";
+    birdVersion = 2;
+    newMetricFormat = true;
   };
 
   # bird instead of gobgp: gobgp starved keepalives while dumping the full

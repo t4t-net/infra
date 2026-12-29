@@ -1,26 +1,335 @@
-{ ... }: {
+{ pkgs, ... }:
+let
+  vmauthConfig = (pkgs.formats.yaml { }).generate "vmauth.yml" {
+    unauthorized_user.url_map = [
+      {
+        src_paths = [
+          "/health"
+          "/api/v1/query"
+          "/api/v1/query_range"
+          "/api/v1/series"
+          "/api/v1/labels"
+          "/api/v1/label/[A-Za-z0-9_]+/values"
+          "/api/v1/metadata"
+          "/api/v1/status/(tsdb|top_queries|active_queries|metric_names_stats)"
+          "/api/v1/export"
+          "/prometheus/api/v1/query"
+          "/prometheus/api/v1/query_range"
+          "/prometheus/api/v1/series"
+          "/prometheus/api/v1/labels"
+          "/prometheus/api/v1/label/[A-Za-z0-9_]+/values"
+          "/prometheus/api/v1/metadata"
+          "/prometheus/api/v1/status/(tsdb|top_queries|active_queries|metric_names_stats)"
+          "/prometheus/api/v1/export"
+        ];
+        url_prefix = "http://127.0.0.1:8428";
+      }
+    ];
+  };
+
+  blackboxConfig = (pkgs.formats.yaml { }).generate "blackbox.yml" {
+    modules = {
+      http_2xx = {
+        prober = "http";
+        timeout = "10s";
+        http = {
+          valid_http_versions = [
+            "HTTP/1.1"
+            "HTTP/2.0"
+          ];
+          method = "GET";
+          follow_redirects = true;
+          preferred_ip_protocol = "ip4";
+        };
+      };
+      icmp = {
+        prober = "icmp";
+        timeout = "5s";
+        icmp = {
+          preferred_ip_protocol = "ip4";
+        };
+      };
+    };
+  };
+
+  mkBlackboxJob =
+    {
+      name,
+      module,
+      targets,
+      interval ? "30s",
+    }:
+    {
+      job_name = name;
+      metrics_path = "/probe";
+      scrape_interval = interval;
+      params.module = [ module ];
+      static_configs = targets;
+      relabel_configs = [
+        {
+          source_labels = [ "__address__" ];
+          target_label = "__param_target";
+        }
+        {
+          source_labels = [ "__param_target" ];
+          target_label = "instance";
+        }
+        {
+          target_label = "__address__";
+          replacement = "127.0.0.1:9115";
+        }
+      ];
+    };
+in
+{
   config = {
-    services.victoriametrics.enable = true;
-    services.victoriametrics.retentionPeriod = "30d";
+    services.victoriametrics = {
+      enable = true;
+      retentionPeriod = "90d";
+      listenAddress = "127.0.0.1:8428";
+    };
+
+    # read-only vmauth gate 4 tailscale exposure (no nginx so machine-certificate keeps :80 4 ACME;
+    # internal API like /flags nd /-/reload stays on :8426 loopback only)
+    systemd.services.vmauth = {
+      description = "VictoriaMetrics read-only query proxy (vmauth)";
+      after = [ "victoriametrics.service" ];
+      wants = [ "victoriametrics.service" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        ExecStart = "${pkgs.victoriametrics}/bin/vmauth -httpListenAddr=127.0.0.1:8427 -httpInternalListenAddr=127.0.0.1:8426 -auth.config=${vmauthConfig}";
+        DynamicUser = true;
+        Restart = "always";
+        RestartSec = "2s";
+        NoNewPrivileges = true;
+        CapabilityBoundingSet = "";
+        PrivateTmp = true;
+        PrivateDevices = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectControlGroups = true;
+        RestrictAddressFamilies = [ "AF_INET" ];
+        RestrictNamespaces = true;
+        LockPersonality = true;
+      };
+    };
+
+    rv32ima.machine.tailscale.services.victoriametrics = {
+      port = 8427;
+      targetUnit = "vmauth.service";
+    };
+
+    services.prometheus.exporters.blackbox = {
+      enable = true;
+      listenAddress = "127.0.0.1";
+      configFile = blackboxConfig;
+    };
 
     services.vmagent.enable = true;
-    services.vmagent.remoteWrite.url = "http://localhost:8428/api/v1/write";
+    services.vmagent.remoteWrite.url = "http://127.0.0.1:8428/api/v1/write";
     services.vmagent.prometheusConfig = {
+      global = {
+        scrape_interval = "15s";
+        scrape_timeout = "10s";
+      };
       scrape_configs = [
+        {
+          job_name = "monitoring-self";
+          static_configs = [
+            {
+              targets = [ "127.0.0.1:8428" ];
+              labels.component = "victoriametrics";
+            }
+            {
+              targets = [ "127.0.0.1:8429" ];
+              labels.component = "vmagent";
+            }
+            {
+              targets = [ "127.0.0.1:3000" ];
+              labels.component = "grafana";
+            }
+          ];
+        }
+        {
+          job_name = "bird";
+          static_configs = [
+            {
+              targets = [ "ghostholding.tail09d5b.ts.net:9324" ];
+              labels = {
+                host = "ghostholding";
+                site = "sea";
+              };
+            }
+          ];
+        }
+        {
+          job_name = "routinator";
+          scrape_interval = "30s";
+          static_configs = [
+            {
+              targets = [ "ghostholding.tail09d5b.ts.net:8323" ];
+              labels = {
+                host = "ghostholding";
+                site = "sea";
+              };
+            }
+          ];
+        }
+        {
+          job_name = "smartctl";
+          scrape_interval = "60s";
+          static_configs = [
+            {
+              targets = [ "peer2peer.tail09d5b.ts.net:9633" ];
+              labels = {
+                host = "peer2peer";
+                site = "sea";
+              };
+            }
+            {
+              targets = [ "pawpatch.tail09d5b.ts.net:9633" ];
+              labels = {
+                host = "pawpatch";
+                site = "sea";
+              };
+            }
+            {
+              targets = [ "psychoboost.tail09d5b.ts.net:9633" ];
+              labels = {
+                host = "psychoboost";
+                site = "sea";
+              };
+            }
+          ];
+        }
         {
           job_name = "pawsoul";
           scheme = "https";
           static_configs = [
             {
-              targets = [
-                "slskd.tail09d5b.ts.net"
-                "pawpatch-slskd.tail09d5b.ts.net"
-              ];
+              targets = [ "slskd.tail09d5b.ts.net" ];
+              labels = {
+                host = "peer2peer";
+                site = "sea";
+              };
+            }
+            {
+              targets = [ "pawpatch-slskd.tail09d5b.ts.net" ];
+              labels = {
+                host = "pawpatch";
+                site = "sea";
+              };
             }
           ];
         }
+        {
+          job_name = "cratehound";
+          scheme = "https";
+          static_configs = [
+            {
+              targets = [ "cratehound.tail09d5b.ts.net" ];
+              labels = {
+                host = "peer2peer";
+                site = "sea";
+              };
+            }
+            {
+              targets = [ "pawpatch-cratehound.tail09d5b.ts.net" ];
+              labels = {
+                host = "pawpatch";
+                site = "sea";
+              };
+            }
+          ];
+        }
+        (mkBlackboxJob {
+          name = "blackbox-http";
+          module = "http_2xx";
+          targets = [
+            {
+              targets = [ "https://ca.t4t.net/health" ];
+              labels = {
+                service = "step-ca";
+                site = "sfo";
+                critical = "true";
+              };
+            }
+            {
+              targets = [ "https://secrets.t4t.net/v1/sys/health" ];
+              labels = {
+                service = "openbao";
+                site = "sfo";
+                critical = "true";
+              };
+            }
+            {
+              targets = [ "https://cache.t4t.net/nix-cache-info" ];
+              labels = {
+                service = "nix-cache";
+                site = "external";
+              };
+            }
+            {
+              targets = [ "https://tsidp.tail09d5b.ts.net/.well-known/openid-configuration" ];
+              labels = {
+                service = "tsidp";
+                site = "sfo";
+              };
+            }
+            {
+              targets = [ "https://grafana.tail09d5b.ts.net/api/health" ];
+              labels = {
+                service = "grafana";
+                site = "sfo";
+              };
+            }
+            {
+              targets = [ "https://zoomies.tail09d5b.ts.net/" ];
+              labels = {
+                service = "zoomies";
+                site = "sea";
+              };
+            }
+            {
+              targets = [ "https://cratehound.tail09d5b.ts.net/" ];
+              labels = {
+                service = "cratehound";
+                site = "sea";
+              };
+            }
+            {
+              targets = [ "https://pawpatch-cratehound.tail09d5b.ts.net/" ];
+              labels = {
+                service = "pawpatch-cratehound";
+                site = "sea";
+              };
+            }
+            {
+              targets = [ "https://nocturne-brain.tail09d5b.ts.net/" ];
+              labels = {
+                service = "nocturne-brain";
+                site = "sea";
+              };
+            }
+          ];
+        })
+        (mkBlackboxJob {
+          name = "blackbox-icmp";
+          module = "icmp";
+          targets = [
+            {
+              targets = [ "199.255.18.181" ];
+              labels = {
+                service = "komo-uplink";
+                host = "ghostholding";
+                site = "sea";
+              };
+            }
+          ];
+        })
       ];
     };
-
   };
 }

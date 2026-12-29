@@ -11,7 +11,6 @@
 
 {
   imports = [
-    inputs.sops-nix.darwinModules.sops
     (self.lib.nixosModule "shared/nix-config")
     (self.lib.nixosModule "shared/nixpkgs")
     (self.lib.nixosModule "darwin/home-manager")

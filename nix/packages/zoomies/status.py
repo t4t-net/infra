@@ -25,6 +25,7 @@ DEFAULT_HOSTS = [
     "pawpatch",
     "peer2peer",
     "psychoboost",
+    "secrets",
 ]
 
 # node_exporter on every box, w hydra-deploy's textfile (hydra-deploy.prom) in it. it used 2 b

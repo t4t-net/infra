@@ -258,6 +258,7 @@
                   "cert-authority" = mkClosure "cert-authority";
                   "iris" = mkClosure "iris";
                   "monitoring" = mkClosure "monitoring";
+                  "secrets" = mkClosure "secrets";
                   "digitalocean-base" =
                     self.nixosConfigurations.digitalocean-base.config.system.build.digitalOceanImage;
                 };

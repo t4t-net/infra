@@ -127,4 +127,15 @@
       tags = [ "auto-deploy" ];
     };
   };
+  "secrets" = {
+    system = "x86_64-linux";
+    stateVersion = "26.05";
+    machineID = "d9a372274428406584010272ee2a559f";
+    deployment = {
+      targetHost = "secrets.tail09d5b.ts.net";
+      targetPort = 22;
+      targetUser = "root";
+      tags = [ "auto-deploy" ];
+    };
+  };
 }

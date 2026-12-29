@@ -4,51 +4,37 @@
   lib,
   ...
 }:
+let
+  fqdn = "${config.networking.hostName}.${config.networking.domain}";
+  certDir = "/var/lib/acme/${fqdn}";
+  rootCA = ../../../../../certificates/root-ca.crt;
+in
 {
   config = {
-    sops.secrets."services/openbao/environment" = {
-      sopsFile = ./secrets.yaml;
-    };
-
-    security.acme.acceptTerms = true;
-    security.acme.certs."bao.t4t.net" = {
-      email = "ellie@t4t.net";
-      server = "https://ca.t4t.net/acme/acme/directory";
-      listenHTTP = ":80";
+    # piggyback on machine-certificate's ACME cert so we don't race on :80
+    security.acme.certs.${fqdn} = {
       extraDomainNames = [
-        "bao-cluster.tail09d5b.ts.net"
-        "bao.tail09d5b.ts.net"
+        "secrets.t4t.net"
+        "secrets-cluster.tail09d5b.ts.net"
       ];
       reloadServices = [
         "openbao.service"
       ];
-      group = "openbao";
     };
 
     services.openbao = {
       enable = true;
       settings = {
         ui = true;
-        cluster_addr = "https://bao-cluster.tail09d5b.ts.net";
-        api_addr = "https://bao.tail09d5b.ts.net";
+        cluster_addr = "https://secrets-cluster.tail09d5b.ts.net:8201";
+        api_addr = "https://secrets.t4t.net";
         listener.default = {
           type = "tcp";
-          address = "0.0.0.0:8200";
-          cluster_address = "127.0.0.1:8201";
-          tls_cert_file = "/var/lib/acme/bao.t4t.net/cert.pem";
-          tls_key_file = "/var/lib/acme/bao.t4t.net/key.pem";
-          tls_client_ca_file = pkgs.writeText "ca.t4t.net.crt" ''
-            -----BEGIN CERTIFICATE-----
-            MIIBdzCCAR6gAwIBAgIRAOt62aP/10qbOJLfV2a55YcwCgYIKoZIzj0EAwIwGjEY
-            MBYGA1UEAxMPdDR0Lm5ldCBSb290IENBMB4XDTI1MTEwMzIwMTU0MFoXDTM1MTEw
-            MTIwMTU0MFowGjEYMBYGA1UEAxMPdDR0Lm5ldCBSb290IENBMFkwEwYHKoZIzj0C
-            AQYIKoZIzj0DAQcDQgAE5q+OxRCMJTMZHxK5Q2ktNqo5Q8c1TqHTRpRNmRQUIUTD
-            IQRj7tanAJ6xFQ5HGhFQubu99PkuTN84Zi8vwuh0qqNFMEMwDgYDVR0PAQH/BAQD
-            AgEGMBIGA1UdEwEB/wQIMAYBAf8CAQEwHQYDVR0OBBYEFNTCJY/o65snwb2moOfQ
-            byid3HyZMAoGCCqGSM49BAMCA0cAMEQCIAtDhcwAJIMU+GwRHE7ontjyldmtCPJy
-            wgj7Kqknh2j9AiACrmmlXkcbFsqEo2SdJ5r1vD7uzYBSF5ONseGRFHJwqQ==
-            -----END CERTIFICATE-----
-          '';
+          address = "0.0.0.0:443";
+          cluster_address = "0.0.0.0:8201";
+          tls_cert_file = "${certDir}/fullchain.pem";
+          tls_key_file = "${certDir}/key.pem";
+          tls_client_ca_file = "${rootCA}";
         };
 
         seal.awskms = {
@@ -64,9 +50,14 @@
     };
 
     systemd.services.openbao = {
+      after = [ "acme-${fqdn}.service" ];
+      wants = [ "acme-${fqdn}.service" ];
       serviceConfig = {
-        EnvironmentFile = config.sops.secrets."services/openbao/environment".path;
-        # Create a user so that we can set ACME certificate permissions correctly T_T
+        # purely local on th droplet (AWS KMS creds 4 auto-unseal), never committed 2 git
+        EnvironmentFile = "/etc/openbao/environment";
+        AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
+        CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
+        # static user so openbao can join th acme group nd read th machine cert
         DynamicUser = lib.mkForce false;
       };
     };
@@ -74,12 +65,13 @@
     users.users."openbao" = {
       home = "/var/lib/openbao";
       group = "openbao";
+      extraGroups = [ "acme" ];
       isSystemUser = true;
     };
 
     users.groups."openbao" = { };
 
-    rv32ima.machine.tailscale.services.bao = {
+    rv32ima.machine.tailscale.services.secrets = {
       targetUnit = "openbao.service";
       listenTypes = [
         {
@@ -89,13 +81,13 @@
         }
         {
           type = "tcp";
-          port = 8200;
-          targetPort = 8200;
+          port = 443;
+          targetPort = 443;
         }
       ];
     };
 
-    rv32ima.machine.tailscale.services.bao-cluster = {
+    rv32ima.machine.tailscale.services.secrets-cluster = {
       targetUnit = "openbao.service";
       listenTypes = [
         {
@@ -111,10 +103,7 @@
       ];
     };
 
-    networking.firewall.allowedTCPPorts = [
-      80
-      8200
-    ];
-
+    # 443 nd 8201 stay tailscale-only (tailscale0 is already trusted in tailscale.nix);
+    # port 80 is opened by machine-certificate.nix for ACME HTTP-01
   };
 }

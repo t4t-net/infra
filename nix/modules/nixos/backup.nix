@@ -109,6 +109,7 @@ in
         "var/log"
         "var/lib/systemd/coredump"
         "var/lib/plex/Plex Media Server/Cache"
+        "var/lib/openbao-agent"
       ];
       description = "paths relative to /persist to leave out";
     };

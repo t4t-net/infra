@@ -15,22 +15,17 @@ writers.writePython3Bin "luna-vm"
     doCheck = false;
   }
   ''
-    import errno
-    import json
     import fcntl
+    import json
     import os
-    import pty
     import re
-    import select
     import shlex
     import shutil
     import signal
     import subprocess
     import sys
     import tempfile
-    import termios
     import time
-    import tty
 
     MKFS_EXT4 = "${e2fsprogs}/bin/mkfs.ext4"
     SSH = "${openssh}/bin/ssh"
@@ -44,6 +39,8 @@ writers.writePython3Bin "luna-vm"
     REX_GUEST_SOCK = "/run/luna-rex/server.sock"
     ICM_GUEST_SOCK = "/run/luna-icm/server.sock"
     ICM_GUEST_PROXY = "/run/current-system/sw/bin/luna-icm-mcp"
+    # non-login ssh shells skip /etc/profile nd shellInit, so load host-staged env + /usr/bin (needed by agy _EXEBOX)
+    ENV_PREFIX = '[ -r /run/luna-meta/env ] && . /run/luna-meta/env; export PATH="$PATH:/usr/bin:/bin"; '
 
     USAGE = """\
     Usage: luna-vm [command] [options] [-- agent-args...]
@@ -296,64 +293,6 @@ writers.writePython3Bin "luna-vm"
     def quote_in_bash_c(arg):
         """Quote a single argument for placement inside microvm-run's single-quoted `bash -c '...'`."""
         return shlex.quote(arg).replace("'", "'\\'" + "'")
-
-
-    def run_pty(cmd):
-        """Run cmd in a child PTY so the outer terminal sees luna-vm, not ssh."""
-        stdin_fd = sys.stdin.fileno()
-        stdout_fd = sys.stdout.fileno()
-        is_tty = os.isatty(stdin_fd)
-        old_termios = termios.tcgetattr(stdin_fd) if is_tty else None
-
-        pid, master_fd = pty.fork()
-        if pid == 0:
-            os.execvp(cmd[0], cmd)
-
-        def sync_winsize(*_args):
-            if is_tty:
-                try:
-                    winsz = fcntl.ioctl(stdin_fd, termios.TIOCGWINSZ, b"\x00" * 8)
-                    fcntl.ioctl(master_fd, termios.TIOCSWINSZ, winsz)
-                except OSError:
-                    pass
-
-        old_winch = signal.signal(signal.SIGWINCH, sync_winsize)
-        sync_winsize()
-
-        try:
-            if is_tty:
-                tty.setraw(stdin_fd)
-            fds = [master_fd, stdin_fd] if is_tty else [master_fd]
-            while True:
-                try:
-                    rfds, _, _ = select.select(fds, [], [])
-                except InterruptedError:
-                    continue
-                if master_fd in rfds:
-                    try:
-                        data = os.read(master_fd, 4096)
-                    except OSError as exc:
-                        if exc.errno == errno.EIO:
-                            break
-                        raise
-                    if not data:
-                        break
-                    os.write(stdout_fd, data)
-                if stdin_fd in rfds:
-                    data = os.read(stdin_fd, 4096)
-                    if not data:
-                        if stdin_fd in fds:
-                            fds.remove(stdin_fd)
-                        continue
-                    os.write(master_fd, data)
-        finally:
-            signal.signal(signal.SIGWINCH, old_winch)
-            if old_termios is not None:
-                termios.tcsetattr(stdin_fd, termios.TCSAFLUSH, old_termios)
-            os.close(master_fd)
-
-        _, status = os.waitpid(pid, 0)
-        return os.waitstatus_to_exitcode(status)
 
 
     def detect_vcs_identity(cwd):
@@ -689,7 +628,7 @@ writers.writePython3Bin "luna-vm"
 
 
     def build_agent_cmd(mode, guest_cwd, extra_shares, meta_dir, claude_args, include_sync=False):
-        prefix = f"{SYNC_CMD}\n" if include_sync else ""
+        prefix = f"{SYNC_CMD}\n" if include_sync else ENV_PREFIX
         if mode == "shell":
             return f"{prefix}cd {shlex.quote(guest_cwd)} && exec bash -l"
         if mode == "herdr":
@@ -729,10 +668,10 @@ writers.writePython3Bin "luna-vm"
         ssh_key = os.path.join(runtime_dir, "id_ed25519")
         ssh_opts = make_ssh_opts(ssh_sock, ssh_key)
         if extra_args:
-            remote_cmd = "cd /workspace && " + " ".join(shlex.quote(a) for a in extra_args)
+            remote_cmd = ENV_PREFIX + "cd /workspace && " + " ".join(shlex.quote(a) for a in extra_args)
         else:
             remote_cmd = "cd /workspace && exec bash -l"
-        sys.exit(run_pty([SSH, "-t", *ssh_opts, "luna@localhost", remote_cmd]))
+        os.execvp(SSH, [SSH, "-t", *ssh_opts, "luna@localhost", remote_cmd])
 
 
     def attach_mode_to_running(state, mode, requested_workdir, share_specs, claude_args):
@@ -771,7 +710,7 @@ writers.writePython3Bin "luna-vm"
         remote_cmd = build_agent_cmd(
             mode, guest_cwd, state.get("extra_shares", []), meta_dir, claude_args, include_sync=False
         )
-        sys.exit(run_pty([SSH, "-t", *ssh_opts, "luna@localhost", remote_cmd]))
+        os.execvp(SSH, [SSH, "-t", *ssh_opts, "luna@localhost", remote_cmd])
 
 
     def resolve_icm_bin():
@@ -1279,7 +1218,7 @@ writers.writePython3Bin "luna-vm"
             remote_cmd = build_agent_cmd(
                 mode, "/workspace", extra_shares, meta_dir, claude_args, include_sync=False
             )
-            return run_pty([SSH, "-t", *ssh_opts, "luna@localhost", remote_cmd])
+            return subprocess.run([SSH, "-t", *ssh_opts, "luna@localhost", remote_cmd]).returncode
 
         rc = run_vm_supervisor(
             state_dir=state_dir,

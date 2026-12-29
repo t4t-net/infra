@@ -130,10 +130,11 @@
       shell = pkgs.bashInteractive;
     };
 
-    # load host-staged env (OP_SERVICE_ACCOUNT_TOKEN, REX_SERVER, ANTHROPIC_*, etc.) in every
-    # shell spawned inside th vm, including fresh herdr/tmux panes nd `ssh luna-sandbox`
+    # load host-staged env (OP_SERVICE_ACCOUNT_TOKEN, REX_SERVER, ANTHROPIC_*, etc.) nd /usr/bin
+    # (needed by agy _EXEBOX) in every shell spawned inside th vm, including fresh herdr/tmux panes
     programs.bash.shellInit = ''
       [ -r /run/luna-meta/env ] && . /run/luna-meta/env
+      export PATH="$PATH:/usr/bin:/bin"
     '';
 
     security.sudo.wheelNeedsPassword = false;

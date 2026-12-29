@@ -1,6 +1,7 @@
 {
   writers,
   inputs,
+  cacert,
   e2fsprogs,
   openssh,
   socat,
@@ -27,18 +28,21 @@ writers.writePython3Bin "luna-vm"
     import tempfile
     import time
 
+    CA_BUNDLE = "${cacert}/etc/ssl/certs/ca-bundle.crt"
     MKFS_EXT4 = "${e2fsprogs}/bin/mkfs.ext4"
     SSH = "${openssh}/bin/ssh"
     SSH_KEYGEN = "${openssh}/bin/ssh-keygen"
     SOCAT = "${socat}/bin/socat"
     DEFAULT_ICM = "${icm}/bin/icm"
     DEFAULT_OP_REF = "${defaultOpRef}"
+    DEFAULT_METRICS_HOST = "victoriametrics.tail09d5b.ts.net"
     MICROVM_RUN = "${runner}/bin/microvm-run"
 
-    # guest ends of th forwarded rex + icm sockets (dirs made 0700 luna by tmpfiles in luna-sandbox.nix)
+    # guest ends of th forwarded rex, icm, nd metrics sockets (dirs made 0700 luna by tmpfiles in luna-sandbox.nix)
     REX_GUEST_SOCK = "/run/luna-rex/server.sock"
     ICM_GUEST_SOCK = "/run/luna-icm/server.sock"
     ICM_GUEST_PROXY = "/run/current-system/sw/bin/luna-icm-mcp"
+    METRICS_GUEST_SOCK = "/run/luna-metrics/vm.sock"
     # non-login ssh shells skip /etc/profile nd shellInit, so load host-staged env + /usr/bin (needed by agy _EXEBOX)
     ENV_PREFIX = '[ -r /run/luna-meta/env ] && . /run/luna-meta/env; export PATH="$PATH:/usr/bin:/bin"; '
 
@@ -49,7 +53,7 @@ writers.writePython3Bin "luna-vm"
     mount the active repo/directory at /workspace inside the VM.
 
     Commands:
-      up                         Boot the VM in the background (with rex + icm bridges)
+      up                         Boot the VM in the background (with rex + icm + metrics bridges)
       down                       Stop a running background VM cleanly
       status                     Show running VM state, workspace, shares, and bridges
 
@@ -93,6 +97,7 @@ writers.writePython3Bin "luna-vm"
         "/run/luna-memory",
         "/run/luna-rex",
         "/run/luna-icm",
+        "/run/luna-metrics",
         "/run/rosetta",
         "/proc/",
         "/sys/",
@@ -723,6 +728,19 @@ writers.writePython3Bin "luna-vm"
         return shutil.which("icm") or ""
 
 
+    def resolve_metrics_target():
+        flag = os.environ.get("LUNA_VM_METRICS", "1").strip().lower()
+        if flag in ("0", "false", "none", "no"):
+            return "", 0
+        host = os.environ.get("LUNA_VM_METRICS_HOST", DEFAULT_METRICS_HOST).strip()
+        if not host:
+            return "", 0
+        if ":" in host:
+            h, p = host.rsplit(":", 1)
+            return h, int(p)
+        return host, 443
+
+
     def terminate_proc(proc, timeout=5):
         if proc is None or proc.poll() is not None:
             return
@@ -768,12 +786,14 @@ writers.writePython3Bin "luna-vm"
         ssh_sock = os.path.join(runtime_dir, "ssh.sock")
         ssh_key = os.path.join(runtime_dir, "id_ed25519")
         icm_host_sock = os.path.join(runtime_dir, "icm.sock")
+        metrics_host_sock = os.path.join(runtime_dir, "vm.sock")
         os.makedirs(meta_dir, exist_ok=True)
         with open(runtime_marker, "w", encoding="utf-8") as f:
             f.write(runtime_dir)
 
         vm_proc = None
         icm_proc = None
+        metrics_proc = None
         bridge_proc = None
         shutting_down = False
         ssh_opts = make_ssh_opts(ssh_sock, ssh_key)
@@ -784,6 +804,7 @@ writers.writePython3Bin "luna-vm"
                 return
             shutting_down = True
             terminate_proc(bridge_proc, timeout=3)
+            terminate_proc(metrics_proc, timeout=3)
             terminate_proc(icm_proc, timeout=3)
             if vm_proc is not None and vm_proc.poll() is None:
                 if os.path.exists(ssh_sock):
@@ -859,11 +880,41 @@ writers.writePython3Bin "luna-vm"
                     terminate_proc(icm_proc, timeout=2)
                     icm_proc = None
 
+            # host-side socat TLS bridge 2 tailnet vmauth (read-only enforced server-side by vmauth)
+            metrics_host, metrics_port = resolve_metrics_target()
+            metrics_forward = False
+            if metrics_host:
+                metrics_log = open(os.path.join(runtime_dir, "metrics-bridge.log"), "wb")
+                metrics_proc = subprocess.Popen(
+                    [
+                        SOCAT,
+                        f"UNIX-LISTEN:{metrics_host_sock},mode=0600,fork",
+                        f"OPENSSL:{metrics_host}:{metrics_port},cafile={CA_BUNDLE},snihost={metrics_host}",
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stdout=metrics_log,
+                    stderr=subprocess.STDOUT,
+                )
+                metrics_log.close()
+                for _ in range(40):
+                    if os.path.exists(metrics_host_sock):
+                        metrics_forward = True
+                        break
+                    if metrics_proc.poll() is not None:
+                        break
+                    time.sleep(0.05)
+                if not metrics_forward:
+                    print("luna-vm: warning: host metrics socat bridge failed to start", file=sys.stderr)
+                    terminate_proc(metrics_proc, timeout=2)
+                    metrics_proc = None
+
             bridge_forward_opts = []
             if rex_forward:
                 bridge_forward_opts += ["-R", f"{REX_GUEST_SOCK}:{rex_host_sock}"]
             if icm_forward:
                 bridge_forward_opts += ["-R", f"{ICM_GUEST_SOCK}:{icm_host_sock}"]
+            if metrics_forward:
+                bridge_forward_opts += ["-R", f"{METRICS_GUEST_SOCK}:{metrics_host_sock}"]
 
             env_path = os.path.join(meta_dir, "env")
             with open(env_path, "w", encoding="utf-8") as f:
@@ -1033,6 +1084,7 @@ writers.writePython3Bin "luna-vm"
                 "daemon": daemon,
                 "rex_forward": rex_forward,
                 "icm_forward": icm_forward,
+                "metrics_forward": metrics_forward,
             }
             tmp_state = state_file + ".tmp"
             with open(tmp_state, "w", encoding="utf-8") as f:
@@ -1152,6 +1204,8 @@ writers.writePython3Bin "luna-vm"
             bridges.append("rex")
         if state.get("icm_forward"):
             bridges.append("icm")
+        if state.get("metrics_forward"):
+            bridges.append("metrics")
         mode_str = "daemon" if state.get("daemon") else "foreground"
         print(f"luna-vm: running ({mode_str}, pid {state['pid']})")
         print(f"  workspace:  {state['workdir']}")

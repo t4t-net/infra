@@ -115,6 +115,7 @@
     # Enable node-exporter by default for Prometheus monitoring.
     services.prometheus.exporters.node = {
       enable = true;
+      enabledCollectors = [ "systemd" ];
     };
 
     # a switch reloads root's user units, nd w/o linger root's user manager only exists while a

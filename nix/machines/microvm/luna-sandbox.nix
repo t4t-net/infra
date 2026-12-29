@@ -107,9 +107,10 @@
       "d /persist/home/luna/.config/jj/conf.d 0755 luna users -"
       "L+ /persist/home/luna/.config/jj/conf.d/10-luna-vm.toml - - - - /run/luna-meta/jj-config.toml"
       "d /persist/nix-rw-store 0755 root root -"
-      # guest end of th forwarded rex + icm sockets. 0700 luna so nothing else in th vm can dial em
+      # guest end of th forwarded rex, icm, nd read-only metrics sockets. 0700 luna so nothing else in th vm can dial em
       "d /run/luna-rex 0700 luna users -"
       "d /run/luna-icm 0700 luna users -"
+      "d /run/luna-metrics 0700 luna users -"
       "L+ /bin/bash - - - - ${pkgs.bashInteractive}/bin/bash"
     ];
 
@@ -131,10 +132,14 @@
     };
 
     # load host-staged env (OP_SERVICE_ACCOUNT_TOKEN, REX_SERVER, ANTHROPIC_*, etc.) nd /usr/bin
-    # (needed by agy _EXEBOX) in every shell spawned inside th vm, including fresh herdr/tmux panes
-    programs.bash.shellInit = ''
+    # (needed by agy _EXEBOX). extraInit runs inside set-environment AFTER PATH is set so
+    # set-environment doesnt clobber /usr/bin (programs.bash.shellInit ran before set-environment)
+    environment.extraInit = ''
       [ -r /run/luna-meta/env ] && . /run/luna-meta/env
-      export PATH="$PATH:/usr/bin:/bin"
+      case ":$PATH:" in
+        *:/usr/bin:*) ;;
+        *) export PATH="$PATH:/usr/bin:/bin" ;;
+      esac
     '';
 
     security.sudo.wheelNeedsPassword = false;
@@ -292,7 +297,7 @@
 
       memories!! at th start of every session, check `/home/luna/.claude/projects/-workspace/memory/MEMORY.md` (a live read-write VirtioFS mount of th host's project memory dir via `/run/luna-memory`) for project memories — especially `commit-attribution-luna-only.md` and `luna-github-app.md`!!
 
-      networking is `vmnet` user-mode NAT so u have normal internet. rex!! luna-vm forwards ellie's mac rex server in as a unix socket at `/run/luna-rex/server.sock` nd sets `REX_SERVER` 2 it, so plain `rex` drives terminals on her mac (no tcp proxy, no `-S 127.0.0.1:3940` in here). th server sees ellie's ssh as th peer, not my block, so name targets explicitly: `$REX_BLOCK` is th mac block luna-vm runs in, so `-s "$REX_BLOCK"` 4 commands tht take a session. if `REX_SERVER` is unset, rex wasnt running wen ellie launched me nd theres no rex this boot. icm!! luna-vm also bridges ellie's mac `icm serve` in at `/run/luna-icm/server.sock`, nd `/run/current-system/sw/bin/luna-icm-mcp` proxies stdio MCP straight 2 it (wired into claude, agy, nd codex) so memories + onnx embeddings stay unified w her mac without touching sqlite over virtiofs. herdr!! `herdr` is installed in here w claude/codex/antigravity-cli/pi integrations so multiple puppies can share one daemonized terrarium (`luna-vm up` / `herdr-vm` / `herdr --remote luna-sandbox`). host SSH connects over `virtio-vsock` port 2222. there r zero host SSH keys in here; `/etc/gitconfig` rewrites GitHub SSH URLs 2 HTTPS nd gets creds from `gh` so `jj git fetch` works out of th box, nd `jj`/`git` author identity is staged from ellie's mac per shared repo into `/run/luna-meta/jj-config.toml` + `/run/luna-meta/gitconfig` :3 oh and Rosetta 2 is enabled so `x86_64-linux` binaries work via `binfmt_misc` too!! have fun zoomies!!
+      networking is `vmnet` user-mode NAT so u have normal internet. rex!! luna-vm forwards ellie's mac rex server in as a unix socket at `/run/luna-rex/server.sock` nd sets `REX_SERVER` 2 it, so plain `rex` drives terminals on her mac (no tcp proxy, no `-S 127.0.0.1:3940` in here). th server sees ellie's ssh as th peer, not my block, so name targets explicitly: `$REX_BLOCK` is th mac block luna-vm runs in, so `-s "$REX_BLOCK"` 4 commands tht take a session. if `REX_SERVER` is unset, rex wasnt running wen ellie launched me nd theres no rex this boot. icm!! luna-vm also bridges ellie's mac `icm serve` in at `/run/luna-icm/server.sock`, nd `/run/current-system/sw/bin/luna-icm-mcp` proxies stdio MCP straight 2 it (wired into claude, agy, nd codex) so memories + onnx embeddings stay unified w her mac without touching sqlite over virtiofs. metrics!! luna-vm bridges read-only VictoriaMetrics (`https://victoriametrics.tail09d5b.ts.net`, gated by `vmauth`) in at `/run/luna-metrics/vm.sock`, so `vm-query 'up'` or `curl --unix-socket /run/luna-metrics/vm.sock http://victoriametrics.tail09d5b.ts.net/api/v1/label/__name__/values` queries live fleet metrics straight from in here. herdr!! `herdr` is installed in here w claude/codex/antigravity-cli/pi integrations so multiple puppies can share one daemonized terrarium (`luna-vm up` / `herdr-vm` / `herdr --remote luna-sandbox`). host SSH connects over `virtio-vsock` port 2222. there r zero host SSH keys in here; `/etc/gitconfig` rewrites GitHub SSH URLs 2 HTTPS nd gets creds from `gh` so `jj git fetch` works out of th box, nd `jj`/`git` author identity is staged from ellie's mac per shared repo into `/run/luna-meta/jj-config.toml` + `/run/luna-meta/gitconfig` :3 oh and Rosetta 2 is enabled so `x86_64-linux` binaries work via `binfmt_misc` too!! have fun zoomies!!
     '';
 
     environment.systemPackages = with pkgs; [
@@ -322,6 +327,32 @@
           exit 1
         fi
         exec ${socat}/bin/socat STDIO UNIX-CONNECT:/run/luna-icm/server.sock
+      '')
+      # read-only VictoriaMetrics query helper over th host-forwarded unix socket
+      (writeShellScriptBin "vm-query" ''
+        set -euo pipefail
+        sock="/run/luna-metrics/vm.sock"
+        base="http://victoriametrics.tail09d5b.ts.net"
+        if [[ ! -S "$sock" ]]; then
+          echo "vm-query: $sock not available (host metrics bridge not running)" >&2
+          exit 1
+        fi
+        if [[ $# -eq 0 ]]; then
+          echo "usage: vm-query <promql> [curl-args...] | vm-query -p <api-path> [curl-args...]" >&2
+          exit 2
+        fi
+        if [[ "$1" == "-p" ]]; then
+          if [[ $# -lt 2 ]]; then
+            echo "vm-query: -p requires a path like /api/v1/label/__name__/values" >&2
+            exit 2
+          fi
+          path="$2"
+          shift 2
+          exec ${curl}/bin/curl -fsSG --unix-socket "$sock" "$base$path" "$@"
+        fi
+        expr="$1"
+        shift
+        exec ${curl}/bin/curl -fsSG --unix-socket "$sock" "$base/api/v1/query" --data-urlencode "query=$expr" "$@"
       '')
       socat
       sqlite

@@ -32,6 +32,31 @@
               source_labels = [ "__meta_tailscale_device_name" ];
               target_label = "tailscale_name";
             }
+            # tag real servers + sites so HostDown nd site inhibitions ignore laptops/phones/tsidp
+            {
+              source_labels = [ "__meta_tailscale_device_hostname" ];
+              regex = "(ghostholding|pawpatch|peer2peer|psychoboost)";
+              target_label = "site";
+              replacement = "sea";
+            }
+            {
+              source_labels = [ "__meta_tailscale_device_hostname" ];
+              regex = "(cert-authority|iris|monitoring|secrets)";
+              target_label = "site";
+              replacement = "sfo";
+            }
+            {
+              source_labels = [ "__meta_tailscale_device_hostname" ];
+              regex = "experimental-skin";
+              target_label = "site";
+              replacement = "home";
+            }
+            {
+              source_labels = [ "__meta_tailscale_device_hostname" ];
+              regex = "(cert-authority|experimental-skin|ghostholding|iris|monitoring|pawpatch|peer2peer|psychoboost|secrets)";
+              target_label = "role";
+              replacement = "server";
+            }
             {
               source_labels = [ "__address__" ];
               regex = "(.*)";

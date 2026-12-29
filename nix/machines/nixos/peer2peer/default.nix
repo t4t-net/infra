@@ -158,8 +158,14 @@
 
     rv32ima.machine.backup = {
       enable = true;
-      metrics.directory = "media";
-      directories."media".path = "/media";
+      directories."media" = {
+        path = "/media";
+        extraConfig.exclude = [
+          "/media/downloads"
+          "/media/movies"
+          "/media/tv_shows"
+        ];
+      };
       persist.enable = true;
     };
 

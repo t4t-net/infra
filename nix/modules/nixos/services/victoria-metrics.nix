@@ -8,16 +8,6 @@
     services.vmagent.prometheusConfig = {
       scrape_configs = [
         {
-          job_name = "restic-exporter";
-          static_configs = [
-            {
-              targets = [
-                "peer2peer.tail09d5b.ts.net:9753"
-              ];
-            }
-          ];
-        }
-        {
           job_name = "pawsoul";
           scheme = "https";
           static_configs = [

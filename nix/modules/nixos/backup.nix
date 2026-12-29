@@ -50,12 +50,6 @@ in
       description = "retention policy for every directory on this host; `forget --prune` runs after each backup";
     };
 
-    rv32ima.machine.backup.metrics.directory = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
-      default = null;
-      description = "which directory's repository the restic prometheus exporter watches (it only supports one)";
-    };
-
     rv32ima.machine.backup.directories = lib.mkOption {
       type = lib.types.attrsOf (
         lib.types.submodule (
@@ -117,13 +111,6 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
-        assertions = [
-          {
-            assertion = cfg.metrics.directory == null || cfg.directories ? ${cfg.metrics.directory};
-            message = "rv32ima.machine.backup.metrics.directory must name one of rv32ima.machine.backup.directories";
-          }
-        ];
-
         users.users."restic" = {
           enable = true;
           group = "restic";
@@ -132,8 +119,7 @@ in
 
         users.groups."restic".members = [
           "restic"
-        ]
-        ++ lib.optional (cfg.metrics.directory != null) "restic-exporter";
+        ];
 
         rv32ima.secrets.templates =
           {
@@ -198,18 +184,6 @@ in
             exec ${lib.getExe pkgs.rclone} "$@"
           '')
         ];
-
-        services.prometheus.exporters.restic = lib.mkIf (cfg.metrics.directory != null) (
-          let
-            dir = cfg.directories.${cfg.metrics.directory};
-          in
-          {
-            enable = true;
-            inherit (dir) repository;
-            passwordFile = secretPath dir.passwordSecret;
-            rcloneConfigFile = rcloneConfig;
-          }
-        );
       }
 
       (lib.mkIf cfg.persist.enable (

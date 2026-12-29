@@ -1,4 +1,4 @@
-{ config, ... }: {
+{ config, pkgs, ... }: {
   config = {
     rv32ima.machine.impermanence.extraPersistDirectories = [
       {
@@ -30,6 +30,7 @@
     };
 
     services.grafana.enable = true;
+    services.grafana.package = pkgs.unstable.grafana;
     services.grafana.settings = {
       server = {
         root_url = "https://grafana.tail09d5b.ts.net";
@@ -66,9 +67,29 @@
     services.grafana.provision.datasources.settings.datasources = [
       {
         name = "Victoria Metrics";
+        uid = "victoriametrics";
         type = "prometheus";
         isDefault = true;
-        url = "http://localhost:8428";
+        url = "http://127.0.0.1:8428";
+      }
+      {
+        name = "Alertmanager";
+        uid = "alertmanager";
+        type = "alertmanager";
+        url = "http://127.0.0.1:9093";
+        jsonData.implementation = "prometheus";
+      }
+    ];
+
+    services.grafana.provision.dashboards.settings.providers = [
+      {
+        name = "t4t-net";
+        folder = "t4t.net";
+        type = "file";
+        disableDeletion = true;
+        updateIntervalSeconds = 30;
+        allowUiUpdates = false;
+        options.path = ./dashboards;
       }
     ];
 

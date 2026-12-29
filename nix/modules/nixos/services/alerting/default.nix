@@ -1,0 +1,186 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.rv32ima.services.alerting;
+  kvPath = "kv/data/${config.networking.hostName}/alertmanager";
+  envFile = config.rv32ima.secrets.templates."alertmanager/env".path;
+  heartbeatFile = config.rv32ima.secrets.templates."alertmanager/heartbeat-url".path;
+in
+{
+  options.rv32ima.services.alerting = {
+    enable = lib.mkEnableOption "vmalert + alertmanager alerting pipeline";
+
+    enableHeartbeat = lib.mkEnableOption ''
+      dead-man's-switch timer that pings `betterstack_heartbeat_url` every 5m while
+      victoriametrics, vmalert-main, and alertmanager are healthy
+    '';
+  };
+
+  config = lib.mkIf cfg.enable {
+    rv32ima.secrets.templates."alertmanager/env" = {
+      contents = ''
+        {{- with secret "${kvPath}" -}}
+        DISCORD_WEBHOOK_URL={{ .Data.data.discord_webhook_url }}
+        BETTERSTACK_WEBHOOK_URL={{ .Data.data.betterstack_webhook_url }}
+        {{- end -}}
+      '';
+      restartUnits = [ "alertmanager.service" ];
+    };
+
+    rv32ima.secrets.templates."alertmanager/heartbeat-url" = lib.mkIf cfg.enableHeartbeat {
+      contents = ''{{- with secret "${kvPath}" -}}{{ .Data.data.betterstack_heartbeat_url }}{{- end -}}'';
+    };
+
+    services.prometheus.alertmanager = {
+      enable = true;
+      listenAddress = "127.0.0.1";
+      port = 9093;
+      # envsubst fills webhook URLs from environmentFile at service start
+      checkConfig = false;
+      environmentFile = envFile;
+      configuration = {
+        global = {
+          resolve_timeout = "5m";
+        };
+        route = {
+          receiver = "discord";
+          group_by = [
+            "alertname"
+            "site"
+          ];
+          group_wait = "30s";
+          group_interval = "5m";
+          repeat_interval = "4h";
+          routes = [
+            {
+              matchers = [ ''severity="page"'' ];
+              receiver = "betterstack";
+              # also mirror pages into discord 4 visibility
+              continue = true;
+            }
+          ];
+        };
+        inhibit_rules = [
+          # if ghostholding is down, suppress downstream KOMO alerts so one rack outage = one page
+          {
+            source_matchers = [
+              ''alertname="HostDown"''
+              ''tailscale_hostname="ghostholding"''
+            ];
+            target_matchers = [
+              ''site="sea"''
+              ''tailscale_hostname!="ghostholding"''
+              ''service!="komo-uplink"''
+            ];
+            equal = [ "site" ];
+          }
+          # suppress low-disk warning when critical-disk page is already firing on th same mount
+          {
+            source_matchers = [ ''alertname="DiskSpaceCritical"'' ];
+            target_matchers = [ ''alertname="DiskSpaceLow"'' ];
+            equal = [
+              "tailscale_hostname"
+              "mountpoint"
+            ];
+          }
+          {
+            source_matchers = [ ''alertname="MediaPoolCritical"'' ];
+            target_matchers = [ ''alertname="MediaPoolLow"'' ];
+            equal = [
+              "tailscale_hostname"
+              "mountpoint"
+            ];
+          }
+          # suppress 14d cert warning when 3d critical page is already firing
+          {
+            source_matchers = [ ''alertname="TlsCertExpiringCritical"'' ];
+            target_matchers = [ ''alertname="TlsCertExpiringSoon"'' ];
+            equal = [ "instance" ];
+          }
+        ];
+        receivers = [
+          {
+            name = "discord";
+            discord_configs = [
+              {
+                webhook_url = "$DISCORD_WEBHOOK_URL";
+                send_resolved = true;
+              }
+            ];
+          }
+          {
+            name = "betterstack";
+            webhook_configs = [
+              {
+                url = "$BETTERSTACK_WEBHOOK_URL";
+                send_resolved = true;
+              }
+            ];
+          }
+        ];
+      };
+    };
+
+    systemd.services.alertmanager = {
+      after = [ "openbao-agent.service" ];
+      unitConfig.ConditionPathExists = envFile;
+    };
+
+    services.vmalert.instances.main = {
+      enable = true;
+      settings = {
+        "datasource.url" = "http://127.0.0.1:8428";
+        "notifier.url" = [ "http://127.0.0.1:9093" ];
+        # vmalert automatically appends /api/v1/write
+        "remoteWrite.url" = "http://127.0.0.1:8428";
+        "remoteRead.url" = "http://127.0.0.1:8428";
+        "external.url" = "https://grafana.tail09d5b.ts.net";
+        "httpListenAddr" = "127.0.0.1:8880";
+        "evaluationInterval" = "30s";
+      };
+      rules = import ./rules.nix;
+    };
+
+    systemd.services.vmalert-main = {
+      after = [
+        "victoriametrics.service"
+        "alertmanager.service"
+      ];
+      wants = [
+        "victoriametrics.service"
+        "alertmanager.service"
+      ];
+    };
+
+    systemd.services.monitoring-heartbeat = lib.mkIf cfg.enableHeartbeat {
+      description = "ping Better Stack dead-man's-switch heartbeat while monitoring is healthy";
+      after = [
+        "network-online.target"
+        "openbao-agent.service"
+      ];
+      wants = [ "network-online.target" ];
+      unitConfig.ConditionPathExists = heartbeatFile;
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = pkgs.writeShellScript "monitoring-heartbeat" ''
+          set -euo pipefail
+          ${config.systemd.package}/bin/systemctl is-active --quiet victoriametrics.service vmalert-main.service alertmanager.service
+          url=$(<${heartbeatFile})
+          ${lib.getExe pkgs.curl} -fsS --max-time 10 "$url" >/dev/null
+        '';
+      };
+    };
+
+    systemd.timers.monitoring-heartbeat = lib.mkIf cfg.enableHeartbeat {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "2min";
+        OnUnitActiveSec = "5min";
+      };
+    };
+  };
+}

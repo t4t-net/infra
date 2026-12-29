@@ -16,6 +16,7 @@
     (self.lib.nixosModule "nixos/services/victoria-metrics")
     (self.lib.nixosModule "nixos/services/tailscalesd")
     (self.lib.nixosModule "nixos/services/tsidp")
+    (self.lib.nixosModule "nixos/services/alerting")
 
     (self.lib.nixosModule "users/root")
     (self.lib.nixosModule "users/ellie")
@@ -90,6 +91,12 @@
       };
     };
     rv32ima.secrets.enable = true;
+
+    # vmalert + alertmanager -> better stack (pages + 5m dead-man's heartbeat) + dedicated #alerts discord
+    rv32ima.services.alerting = {
+      enable = true;
+      enableHeartbeat = true;
+    };
 
     # no luks on th droplet, so it can reboot for kernels on its own
     rv32ima.machine.hydraDeploy = {

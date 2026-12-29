@@ -24,6 +24,11 @@ in
     restartUnits = [ "wireguard-wg-t4t.service" ];
   };
 
+  rv32ima.secrets.templates."wireguard/psk" = {
+    contents = ''{{- with secret "kv/data/iris/wireguard" -}}{{ .Data.data.psk }}{{- end -}}'';
+    restartUnits = [ "wireguard-wg-t4t.service" ];
+  };
+
   # th scripted module, cuz this box is dhcpcd + tailscale nd turning on networkd would have it
   # fighting them over routes nd rules
   networking.wireguard.interfaces.wg-t4t = {
@@ -39,7 +44,8 @@ in
     peers = [
       {
         name = "peer2peer";
-        publicKey = "sa/daVZL8671vKjrhHVJlAzm94owuY3w6wFlXEYpC0g=";
+        publicKey = "fZ7QzYDItizrB4yA+sCxYBOkK/f2cNsBUrvVt/+d72I=";
+        presharedKeyFile = config.rv32ima.secrets.templates."wireguard/psk".path;
         endpoint = "23.190.72.45:51821";
         allowedIPs = [
           "0.0.0.0/0"

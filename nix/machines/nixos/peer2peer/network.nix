@@ -117,6 +117,12 @@
     restartUnits = [ "systemd-networkd.service" ];
   };
 
+  rv32ima.secrets.templates."wireguard/iris-psk" = {
+    contents = ''{{- with secret "kv/data/peer2peer/wireguard" -}}{{ .Data.data.psk }}{{- end -}}'';
+    owner = "systemd-network";
+    restartUnits = [ "systemd-networkd.service" ];
+  };
+
   systemd.network.netdevs."wg-iris" = {
     netdevConfig = {
       Kind = "wireguard";
@@ -133,7 +139,8 @@
           "23.190.72.254/32"
           "2620:c2:2000:2::/64"
         ];
-        PublicKey = "sbyNqkiGvVEsShtd/gKOmOEddqNX5jCFtAZ1hUjuFUA=";
+        PublicKey = "dnUMboo8SfEh6DKTIOESFyikWuXi4x2P1NifuPA+PjU=";
+        PresharedKeyFile = config.rv32ima.secrets.templates."wireguard/iris-psk".path;
       }
     ];
   };

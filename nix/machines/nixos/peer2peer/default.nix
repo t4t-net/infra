@@ -99,8 +99,9 @@
           "server string" = "peer2peer";
           "server min protocol" = "SMB3";
           "smb ports" = "445";
-          interfaces = "tailscale0 lo";
-          "bind interfaces only" = "yes";
+          # Note: Samba's `interfaces` skips POINTOPOINT TUN devices like tailscale0,
+          # so listen on wildcard and restrict via NixOS firewall (openFirewall = false,
+          # trustedInterfaces = [ "tailscale0" ]) + hosts allow/deny.
           "hosts allow" = "100.64.0.0/10 fd7a:115c:a1e0::/48 127.0.0.1 ::1";
           "hosts deny" = "0.0.0.0/0";
           security = "user";

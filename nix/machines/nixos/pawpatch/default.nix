@@ -69,9 +69,16 @@
 
     rv32ima.machine.tailscale.enable = true;
 
+    sops.secrets."services/soularr/bandcamp-identity-cookie" = {
+      sopsFile = ../../../modules/nixos/services/pawpatch/soularr/secrets.yaml;
+      owner = "lidarr";
+      group = "lidarr";
+    };
+
     rv32ima.services.cratehound = {
       enable = true;
       secretsFile = ../../../modules/nixos/services/pawpatch/soularr/secrets.yaml;
+      bandcampCookieFile = config.sops.secrets."services/soularr/bandcamp-identity-cookie".path;
       tailscaleServiceName = "pawpatch-cratehound";
     };
 

@@ -83,11 +83,11 @@ class TickTest(unittest.TestCase):
                          {"status": "ok", "drv": job("nixos.iris")["drv"], "path": job("nixos.iris")["out"], "log": None})
         self.assertEqual((self.state / "state" / "last-rev").read_text().strip(), REV1)
         self.assertEqual(Path.readlink(self.state / "gcroots" / "nixos.iris"), Path(job("nixos.iris")["out"]))
-        # eval flags + local checkout path
+        # eval flags + flake url
         ev = next(c for c in calls if c[:2] == ["fix", "eval"])
         self.assertIn("--read-write-mode", ev)
         self.assertIn("--gc-budget", ev)
-        self.assertIn(f"path:{self.state / 'state' / 'checkout'}?dir=nix", ev[ev.index("-E") + 1])
+        self.assertIn(f"git+https://github.com/t4t-net/infra?ref=main&rev={REV1}&dir=nix", ev[ev.index("-E") + 1])
         # 1 discord ping w th link
         self.assertEqual(len(self.posts), 1)
         msg = json.loads(self.posts[0][1])["content"]

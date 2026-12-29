@@ -34,11 +34,6 @@ def fake_world(rev, jobs, crash_on=None, eval_rc=0):
             raise Boom(" ".join(argv))
         if argv[:2] == ["git", "ls-remote"]:
             return done(argv, out=f"{world['rev']}\trefs/heads/main\n")
-        if argv[:2] == ["git", "init"]:
-            (Path(argv[-1]) / ".git").mkdir(parents=True, exist_ok=True)
-            return done(argv)
-        if argv[:2] == ["git", "-C"]:
-            return done(argv)
         if argv[:2] == ["fix", "eval"]:
             if "--json" in argv:
                 rc = world["eval_rc"]

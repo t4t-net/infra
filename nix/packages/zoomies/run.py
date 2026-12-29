@@ -80,7 +80,7 @@ def tail(text, n=LOG_TAIL_LINES):
     return "\n".join((text or "").splitlines()[-n:])
 
 
-def flake_ref(repo, branch, rev, flake_dir, attr):
+def flake_url(repo, branch, rev, flake_dir):
     if repo.startswith("/"):
         base = "git+file://" + repo
     elif "://" in repo and not repo.startswith("git+"):
@@ -89,7 +89,11 @@ def flake_ref(repo, branch, rev, flake_dir, attr):
         base = repo
     # ref= too, else nix only fetches th default branch nd cant find a rev tht lives elsewhere
     q = f"ref={branch}&rev={rev}" + (f"&dir={flake_dir}" if flake_dir else "")
-    return f"{base}?{q}#{attr}"
+    return f"{base}?{q}"
+
+
+def flake_ref(repo, branch, rev, flake_dir, attr):
+    return f"{flake_url(repo, branch, rev, flake_dir)}#{attr}"
 
 
 def nix_str(s):
@@ -157,26 +161,6 @@ def eval_error_detail(run, url, attr, job):
     return (p.stderr or p.stdout).strip() or f"fix eval failed for {job} (exit {p.returncode})"
 
 
-def sync_checkout(run, repo, rev, checkout_dir):
-    """keep a stable local checkout path so fix --incremental hashes 2 th same heap image
-    across commits nd only re-evaluates files tht actually changed"""
-    checkout_dir = Path(checkout_dir)
-    checkout_dir.mkdir(parents=True, exist_ok=True)
-    if not (checkout_dir / ".git").exists():
-        p = run(["git", "init", "-q", str(checkout_dir)])
-        if p.returncode != 0:
-            return p.returncode, f"git init failed: {p.stderr}"
-    for argv in (
-        ["git", "-C", str(checkout_dir), "fetch", "--depth=1", repo, rev],
-        ["git", "-C", str(checkout_dir), "checkout", "-q", "--force", "FETCH_HEAD"],
-        ["git", "-C", str(checkout_dir), "clean", "-fdx", "-q"],
-    ):
-        p = run(argv)
-        if p.returncode != 0:
-            return p.returncode, f"{' '.join(argv)} failed: {p.stderr}"
-    return 0, ""
-
-
 # --- pipeline steps ---
 
 def ls_remote(run, repo, branch):
@@ -190,15 +174,10 @@ def ls_remote(run, repo, branch):
     raise RuntimeError(f"branch {branch} not found in {repo}")
 
 
-def evaluate(run, cfg, rev, checkout_dir):
-    """evaluate all jobs in 1 parallel incremental fix eval; returns (jobs, eval_rc, eval_stderr)
+def evaluate(run, cfg, rev):
+    """evaluate all jobs in 1 parallel fix eval; returns (jobs, eval_rc, eval_stderr)
     where jobs = {attr: {"drv", "outputs"} or {"error"}}"""
-    rc, err = sync_checkout(run, cfg["repo"], rev, checkout_dir)
-    if rc != 0:
-        return {}, rc, err
-    # keep th repo root (not just flake_dir) as th flake root via ?dir=, cuz modules like
-    # nix/modules/nixos/base.nix reference sibling dirs like ../../../certificates/ssh-user-ca.pub
-    url = f"path:{checkout_dir}?dir={cfg['flake_dir']}" if cfg["flake_dir"] else f"path:{checkout_dir}"
+    url = flake_url(cfg["repo"], cfg["branch"], rev, cfg["flake_dir"])
     argv = ["fix", "eval", "--read-write-mode", "--strict", "--json", "--no-progress", "--no-color"]
     if cfg.get("eval_max_memory_mb"):
         argv += ["--gc-budget", f"{cfg['eval_max_memory_mb']}m"]
@@ -335,7 +314,7 @@ def prune(runs_dir, keep):
 
 # --- th tick ---
 
-def do_run(cfg, run, now, rid, rev, run_dir, info, write_run, checkout_dir):
+def do_run(cfg, run, now, rid, rev, run_dir, info, write_run):
     """eval → build → upload → gc root → publish. fills info["jobs"] w only final statuses,
     so a crash leaves run.json w just th jobs we actually know about"""
     state = Path(cfg["state_dir"])
@@ -356,7 +335,7 @@ def do_run(cfg, run, now, rid, rev, run_dir, info, write_run, checkout_dir):
             log = f"logs/{job}.log"
         info["jobs"][job] = {"status": status, "drv": drv, "path": None, "log": log}
 
-    evaluated, eval_rc, eval_err = evaluate(run, cfg, rev, checkout_dir)
+    evaluated, eval_rc, eval_err = evaluate(run, cfg, rev)
     lap("eval")
     if eval_rc != 0:
         write_atomic(logs / "eval.log", eval_err)
@@ -464,10 +443,9 @@ def _tick_locked(cfg, run, now, post, state):
         write_json(run_dir / "run.json", info)
 
     write_run()
-    checkout_dir = state / "state" / "checkout"
     done = False
     try:
-        eval_rc = do_run(cfg, run, now, rid, rev, run_dir, info, write_run, checkout_dir)
+        eval_rc = do_run(cfg, run, now, rid, rev, run_dir, info, write_run)
         info["state"] = "done"
         info["finished_at"] = now()
         write_atomic(run_dir / "index.html", render_index(info, (run_dir / "logs" / "eval.log").exists()))

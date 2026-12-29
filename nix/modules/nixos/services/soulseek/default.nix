@@ -8,7 +8,7 @@
     rv32ima.machine.impermanence.extraPersistDirectories = [
       {
         path = /var/lib/pawsoul;
-        mode = "0770";
+        mode = "0700";
         owner = "pawsoul";
         group = "pawsoul";
       }
@@ -71,8 +71,6 @@
         };
       };
     };
-
-    systemd.services.pawsoul.serviceConfig.UMask = lib.mkForce "000";
 
     users.groups.pawsoul.members = [
       "lidarr"

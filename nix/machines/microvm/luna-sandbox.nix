@@ -107,8 +107,9 @@
       "d /persist/home/luna/.config/jj/conf.d 0755 luna users -"
       "L+ /persist/home/luna/.config/jj/conf.d/10-luna-vm.toml - - - - /run/luna-meta/jj-config.toml"
       "d /persist/nix-rw-store 0755 root root -"
-      # guest end of th forwarded rex socket. 0700 luna so nothing else in th vm can drive ellie's terminals
+      # guest end of th forwarded rex + icm sockets. 0700 luna so nothing else in th vm can dial em
       "d /run/luna-rex 0700 luna users -"
+      "d /run/luna-icm 0700 luna users -"
       "L+ /bin/bash - - - - ${pkgs.bashInteractive}/bin/bash"
     ];
 
@@ -128,6 +129,12 @@
       extraGroups = [ "wheel" ];
       shell = pkgs.bashInteractive;
     };
+
+    # load host-staged env (OP_SERVICE_ACCOUNT_TOKEN, REX_SERVER, ANTHROPIC_*, etc.) in every
+    # shell spawned inside th vm, including fresh herdr/tmux panes nd `ssh luna-sandbox`
+    programs.bash.shellInit = ''
+      [ -r /run/luna-meta/env ] && . /run/luna-meta/env
+    '';
 
     security.sudo.wheelNeedsPassword = false;
 
@@ -284,7 +291,7 @@
 
       memories!! at th start of every session, check `/home/luna/.claude/projects/-workspace/memory/MEMORY.md` (a live read-write VirtioFS mount of th host's project memory dir via `/run/luna-memory`) for project memories — especially `commit-attribution-luna-only.md` and `luna-github-app.md`!!
 
-      networking is `vmnet` user-mode NAT so u have normal internet. rex!! luna-vm forwards ellie's mac rex server in as a unix socket at `/run/luna-rex/server.sock` nd sets `REX_SERVER` 2 it, so plain `rex` drives terminals on her mac (no tcp proxy, no `-S 127.0.0.1:3940` in here). th server sees ellie's ssh as th peer, not my block, so name targets explicitly: `$REX_BLOCK` is th mac block luna-vm runs in, so `-s "$REX_BLOCK"` 4 commands tht take a session. if `REX_SERVER` is unset, rex wasnt running wen ellie launched me nd theres no rex this boot. host SSH connects over `virtio-vsock` port 2222. there r zero host SSH keys in here; `/etc/gitconfig` rewrites GitHub SSH URLs 2 HTTPS nd gets creds from `gh` so `jj git fetch` works out of th box, nd `jj`/`git` author identity is staged from ellie's mac per shared repo into `/run/luna-meta/jj-config.toml` + `/run/luna-meta/gitconfig` :3 oh and Rosetta 2 is enabled so `x86_64-linux` binaries work via `binfmt_misc` too!! have fun zoomies!!
+      networking is `vmnet` user-mode NAT so u have normal internet. rex!! luna-vm forwards ellie's mac rex server in as a unix socket at `/run/luna-rex/server.sock` nd sets `REX_SERVER` 2 it, so plain `rex` drives terminals on her mac (no tcp proxy, no `-S 127.0.0.1:3940` in here). th server sees ellie's ssh as th peer, not my block, so name targets explicitly: `$REX_BLOCK` is th mac block luna-vm runs in, so `-s "$REX_BLOCK"` 4 commands tht take a session. if `REX_SERVER` is unset, rex wasnt running wen ellie launched me nd theres no rex this boot. icm!! luna-vm also bridges ellie's mac `icm serve` in at `/run/luna-icm/server.sock`, nd `/run/current-system/sw/bin/luna-icm-mcp` proxies stdio MCP straight 2 it (wired into claude, agy, nd codex) so memories + onnx embeddings stay unified w her mac without touching sqlite over virtiofs. herdr!! `herdr` is installed in here w claude/codex/antigravity-cli/pi integrations so multiple puppies can share one daemonized terrarium (`luna-vm up` / `herdr-vm` / `herdr --remote luna-sandbox`). host SSH connects over `virtio-vsock` port 2222. there r zero host SSH keys in here; `/etc/gitconfig` rewrites GitHub SSH URLs 2 HTTPS nd gets creds from `gh` so `jj git fetch` works out of th box, nd `jj`/`git` author identity is staged from ellie's mac per shared repo into `/run/luna-meta/jj-config.toml` + `/run/luna-meta/gitconfig` :3 oh and Rosetta 2 is enabled so `x86_64-linux` binaries work via `binfmt_misc` too!! have fun zoomies!!
     '';
 
     environment.systemPackages = with pkgs; [
@@ -300,11 +307,21 @@
       jq
       jujutsu
       neovim
-      # used by guest services nd scripts
-      python3
+      # used by guest services nd scripts (tomlkit 4 updating ~/.codex/config.toml cleanly)
+      (python3.withPackages (ps: [ ps.tomlkit ]))
       ripgrep
+      rv32ima.herdr
       rv32ima.luna-gh
       rv32ima.luna-voice-hooks
+      # stdio MCP proxy 2 ellie's host-side `icm serve` forwarded at /run/luna-icm/server.sock
+      (writeShellScriptBin "luna-icm-mcp" ''
+        set -euo pipefail
+        if [[ ! -S /run/luna-icm/server.sock ]]; then
+          echo "luna-icm-mcp: /run/luna-icm/server.sock not available (host icm bridge not running)" >&2
+          exit 1
+        fi
+        exec ${socat}/bin/socat STDIO UNIX-CONNECT:/run/luna-icm/server.sock
+      '')
       socat
       sqlite
       tmux

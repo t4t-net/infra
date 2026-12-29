@@ -116,4 +116,15 @@
       tags = [ "auto-deploy" ];
     };
   };
+  "monitoring" = {
+    system = "x86_64-linux";
+    stateVersion = "26.05";
+    machineID = "3b48d803915d135157bbd36f357d8c5e";
+    deployment = {
+      targetHost = "monitoring.tail09d5b.ts.net";
+      targetPort = 22;
+      targetUser = "root";
+      tags = [ "auto-deploy" ];
+    };
+  };
 }

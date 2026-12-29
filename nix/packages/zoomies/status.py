@@ -21,6 +21,7 @@ DEFAULT_HOSTS = [
     "experimental-skin=100.123.106.62",
     "ghostholding",
     "iris",
+    "monitoring",
     "pawpatch",
     "peer2peer",
     "psychoboost",

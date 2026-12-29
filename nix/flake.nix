@@ -256,6 +256,7 @@
                   # droplets boot from th digitalocean-base image, so no installer 2 build
                   "cert-authority" = mkClosure "cert-authority";
                   "iris" = mkClosure "iris";
+                  "monitoring" = mkClosure "monitoring";
                   "digitalocean-base" =
                     self.nixosConfigurations.digitalocean-base.config.system.build.digitalOceanImage;
                 };

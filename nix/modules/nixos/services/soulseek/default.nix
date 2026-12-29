@@ -56,6 +56,7 @@
             kitty
           '';
           picture_file = "${./picture.jpg}";
+          upload_slots = 128;
         };
         shares.directories = [
           "/media/music"

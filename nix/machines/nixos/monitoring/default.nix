@@ -40,13 +40,18 @@
 
     rv32ima.machine.tailscale = {
       enable = true;
-      tags = [ "tag:infra" ];
+      tags = [
+        "tag:infra"
+        "tag:monitoring"
+      ];
       policy = {
         tagOwners = {
           "tag:grafana" = [ "autogroup:admin" ];
           "tag:idp" = [ "autogroup:admin" ];
           "tag:infra" = [ "autogroup:admin" ];
+          "tag:monitoring" = [ "autogroup:admin" ];
         };
+        autoApprovers.services."svc:victoriametrics" = [ "tag:monitoring" ];
         grants = [
           # tsidp runs here nd everyone on th tailnet needs 2 reach it
           {
@@ -54,11 +59,32 @@
             dst = [ "tag:idp" ];
             ip = [ "*" ];
           }
-          # node_exporter scraping
+          # node_exporter scraping across th tailnet
           {
-            src = [ "tag:infra" ];
+            src = [ "tag:monitoring" ];
             dst = [ "*" ];
             ip = [ "tcp:9100" ];
+          }
+          # routinator (8323), bird_exporter (9324), nd smartctl_exporter (9633) on infra hosts
+          {
+            src = [ "tag:monitoring" ];
+            dst = [ "tag:infra" ];
+            ip = [
+              "tcp:8323"
+              "tcp:9324"
+              "tcp:9633"
+            ];
+          }
+          # HTTPS /metrics scrapes + blackbox probes on tailscale services (pawsoul, cratehound, nocturne-brain, grafana)
+          {
+            src = [ "tag:monitoring" ];
+            dst = [
+              "tag:grafana"
+              "tag:media-services"
+              "tag:nocturne"
+              "tag:pawpatch"
+            ];
+            ip = [ "tcp:443" ];
           }
         ];
       };

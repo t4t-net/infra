@@ -1,12 +1,16 @@
-{ config, ... }:
+{ inputs, config, lib, ... }:
 {
+  imports = [
+    inputs.pawsoul.nixosModules.pawsoul
+  ];
+
   config = {
     rv32ima.machine.impermanence.extraPersistDirectories = [
       {
-        path = /var/lib/slskd;
+        path = /var/lib/pawsoul;
         mode = "0770";
-        owner = "slskd";
-        group = "slskd";
+        owner = "pawsoul";
+        group = "pawsoul";
       }
     ];
 
@@ -14,33 +18,50 @@
       sopsFile = ./secrets.yaml;
     };
 
-    services.slskd.enable = true;
-    services.slskd.openFirewall = true;
-    services.slskd.settings = {
-      soulseek.description = ''
-        served to u with love from pawpatch
-
-        TWO TRANS PEOPLE PEED HERE!!!
-      '';
-      shares.directories = [
-        "/media/music"
-      ];
-      directories.downloads = "/media/downloads/slskd/complete";
-      directories.incomplete = "/media/downloads/slskd/incomplete";
+    sops.secrets."services/pawsoul/discord-webhook-url" = {
+      key = "services/soularr/discord-webhook-url";
+      sopsFile = ../soularr/secrets.yaml;
+      owner = "pawsoul";
+      group = "pawsoul";
     };
-    services.slskd.domain = "pawpatch-slskd.tail09d5b.ts.net";
-    services.slskd.environmentFile = config.sops.secrets."services/soulseek/environment".path;
-    services.slskd.nginx.listenAddresses = [ "127.0.0.1" ];
 
-    systemd.services.slskd.serviceConfig.UMask = "000";
-    # dotnet >= 8.0.33 keeps named mutexes under $XDG_RUNTIME_DIR/.dotnet/shm
-    # (falling back 2 $HOME). slskd is a system user w no /run/user/<uid>, so
-    # its singleton mutex fails 2 open nd it exits on startup. give it its own.
-    systemd.services.slskd.serviceConfig.RuntimeDirectory = "slskd";
-    systemd.services.slskd.environment.XDG_RUNTIME_DIR = "/run/slskd";
+    services.pawsoul = {
+      enable = true;
+      openFirewall = true;
+      environmentFile = config.sops.secrets."services/soulseek/environment".path;
+      settings = {
+        server.listen = "127.0.0.1:5030";
+        soulseek = {
+          description = ''
+            served to u with love from pawpatch
+
+            TWO TRANS PEOPLE PEED HERE!!!
+          '';
+          upload_slots = 128;
+        };
+        shares.directories = [
+          "/media/music"
+        ];
+        directories = {
+          downloads = "/media/downloads/slskd/complete";
+          incomplete = "/media/downloads/slskd/incomplete";
+        };
+        chat.enabled = true;
+        alerts = {
+          hostname = config.networking.hostName;
+          discord_webhook_url_file = config.sops.secrets."services/pawsoul/discord-webhook-url".path;
+        };
+      };
+    };
+
+    systemd.services.pawsoul.serviceConfig.UMask = lib.mkForce "000";
+
+    users.groups.pawsoul.members = [
+      "lidarr"
+    ];
 
     rv32ima.machine.tailscale.services.pawpatch-slskd = {
-      targetUnit = "slskd.service";
+      targetUnit = "pawsoul.service";
       port = 5030;
     };
   };

@@ -24,6 +24,7 @@
             {
               targets = [
                 "slskd.tail09d5b.ts.net"
+                "pawpatch-slskd.tail09d5b.ts.net"
               ];
             }
           ];

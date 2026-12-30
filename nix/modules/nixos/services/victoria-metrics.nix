@@ -106,18 +106,19 @@ in
 
     # read-only vmauth gate 4 tailscale exposure (no nginx so machine-certificate keeps :80 4 ACME;
     # internal API like /flags nd /-/reload stays on :8426 loopback only)
-    systemd.services.vmauth = {
-      description = "VictoriaMetrics read-only query proxy (vmauth)";
-      after = [ "victoriametrics.service" ];
-      wants = [ "victoriametrics.service" ];
-      wantedBy = [ "multi-user.target" ];
-      serviceConfig = {
+    systemd-nix.units."vmauth.service" = {
+      Unit = {
+        Description = "VictoriaMetrics read-only query proxy (vmauth)";
+        After = [ "victoriametrics.service" ];
+        Wants = [ "victoriametrics.service" ];
+      };
+      Service = {
         ExecStart = "${pkgs.victoriametrics}/bin/vmauth -httpListenAddr=127.0.0.1:8427 -httpInternalListenAddr=127.0.0.1:8426 -auth.config=${vmauthConfig}";
         DynamicUser = true;
         Restart = "always";
         RestartSec = "2s";
         NoNewPrivileges = true;
-        CapabilityBoundingSet = "";
+        CapabilityBoundingSet = [ ];
         PrivateTmp = true;
         PrivateDevices = true;
         ProtectSystem = "strict";
@@ -129,6 +130,7 @@ in
         RestrictNamespaces = true;
         LockPersonality = true;
       };
+      Install.WantedBy = [ "multi-user.target" ];
     };
 
     rv32ima.machine.tailscale.services.vm = {

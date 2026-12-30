@@ -119,42 +119,63 @@
   networking.firewall.allowedUDPPorts = [ 51820 ];
 
   # HAHAHAHAHAHAHAHAHAHA we are VERY funny here
-  systemd.timers."cofractal-jank" = {
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnBootSec = "1m";
-      OnUnitActiveSec = "1m";
-      Unit = "cofractal-jank.service";
-    };
-  };
+  systemd-nix =
+    { systemd, ... }:
+    {
+      units = {
+        "cofractal-jank.timer" = {
+          Unit.Description = "Periodic static ARP refresh for uplink";
+          Timer = {
+            OnBootSec = "1m";
+            OnUnitActiveSec = "1m";
+            Unit = "cofractal-jank.service";
+          };
+          Install.WantedBy = [ "timers.target" ];
+        };
 
-  systemd.services."fix-devlink-ratelimit" = {
-    script = ''
-      set -eu
-      ${pkgs.iproute2}/bin/devlink trap policer set pci/0000:03:00.0 policer 14 rate 4194304 burst 4194304
-    '';
-    serviceConfig = {
-      Type = "oneshot";
-      User = "root";
-    };
-    after = [
-      "network.target"
-      "network-online.target"
-    ];
-  };
+        "fix-devlink-ratelimit.service" = {
+          Unit = {
+            Description = "Raise mlxsw devlink trap policer rate";
+            After = [
+              "network.target"
+              "network-online.target"
+            ];
+          };
+          Service = {
+            Type = "oneshot";
+            User = "root";
+            ExecStart = systemd.script {
+              inherit pkgs;
+              name = "fix-devlink-ratelimit";
+              runtimeInputs = [ pkgs.iproute2 ];
+              text = ''
+                devlink trap policer set pci/0000:03:00.0 policer 14 rate 4194304 burst 4194304
+              '';
+            };
+          };
+        };
 
-  systemd.services."cofractal-jank" = {
-    script = ''
-      set -eu
-      ${pkgs.nettools}/bin/arp -i uplink -s -n 169.254.169.254 e4:dc:5f:f0:03:b0
-    '';
-    serviceConfig = {
-      Type = "oneshot";
-      User = "root";
+        "cofractal-jank.service" = {
+          Unit = {
+            Description = "Pin static ARP entry on uplink";
+            After = [
+              "network.target"
+              "network-online.target"
+            ];
+          };
+          Service = {
+            Type = "oneshot";
+            User = "root";
+            ExecStart = systemd.script {
+              inherit pkgs;
+              name = "cofractal-jank";
+              runtimeInputs = [ pkgs.nettools ];
+              text = ''
+                arp -i uplink -s -n 169.254.169.254 e4:dc:5f:f0:03:b0
+              '';
+            };
+          };
+        };
+      };
     };
-    after = [
-      "network.target"
-      "network-online.target"
-    ];
-  };
 }

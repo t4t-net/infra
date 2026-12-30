@@ -42,31 +42,42 @@ in
     # tokenizer from th weights repo. fetching them here keeps HALOGEN_DOWNLOAD unset, so th container
     # makes no outbound connections. by hand, like llama-model-fetch:
     #   systemctl start --no-block halogen-model-fetch
-    systemd.services.halogen-model-fetch = {
-      description = "fetch ${weightsRepo} draft head, vision tower nd tokenizer";
-      after = [ "network-online.target" ];
-      wants = [ "network-online.target" ];
-      serviceConfig = {
-        Type = "oneshot";
-        TimeoutStartSec = "infinity";
+    systemd-nix =
+      { systemd, ... }:
+      {
+        units."halogen-model-fetch.service" = {
+          Unit = {
+            Description = "fetch ${weightsRepo} draft head, vision tower nd tokenizer";
+            After = [ "network-online.target" ];
+            Wants = [ "network-online.target" ];
+          };
+          Service = {
+            Type = "oneshot";
+            TimeoutStartSec = "infinity";
+            ExecStart = systemd.script {
+              inherit pkgs;
+              name = "halogen-model-fetch";
+              runtimeInputs = [ pkgs.python3Packages.huggingface-hub ];
+              text = ''
+                # named files, not --include: hf's --include takes 1 pattern, nd a 2nd one is read as a filename
+                hf download ${weightsRepo} \
+                  qwen38-flash-next-mtp.hgn \
+                  qwen38-flash-next-vision.hgn \
+                  tokenizer/chat_template.jinja \
+                  tokenizer/generation_config.json \
+                  tokenizer/merges.txt \
+                  tokenizer/tokenizer.json \
+                  tokenizer/tokenizer_config.json \
+                  tokenizer/vocab.json \
+                  --revision ${weightsRevision} \
+                  --local-dir ${modelDir}
+                mkdir -p ${stateDir}/cache
+                touch ${fetchedMarker}
+              '';
+            };
+          };
+        };
       };
-      script = ''
-        # named files, not --include: hf's --include takes 1 pattern, nd a 2nd one is read as a filename
-        ${lib.getExe' pkgs.python3Packages.huggingface-hub "hf"} download ${weightsRepo} \
-          qwen38-flash-next-mtp.hgn \
-          qwen38-flash-next-vision.hgn \
-          tokenizer/chat_template.jinja \
-          tokenizer/generation_config.json \
-          tokenizer/merges.txt \
-          tokenizer/tokenizer.json \
-          tokenizer/tokenizer_config.json \
-          tokenizer/vocab.json \
-          --revision ${weightsRevision} \
-          --local-dir ${modelDir}
-        mkdir -p ${stateDir}/cache
-        touch ${fetchedMarker}
-      '';
-    };
 
     # iris's key (shared w llama-cpp) nd ellie's claude-halogen key. halogen takes them comma-separated
     # nd gives each key its own prompt cache, so a long claude code session cant evict iris's prefix

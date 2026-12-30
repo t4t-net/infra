@@ -44,19 +44,18 @@ in
       restartUnits = [ "nocturne-brain.service" ];
     };
 
-    systemd.services.nocturne-brain = {
-      description = "nocturne pod 4 self-refining companion ml brain";
-      after = [
-        "network-online.target"
-        "tailscaled.service"
-        "nocturne-recorder.service"
-      ];
-      wants = [ "network-online.target" ];
-      wantedBy = [ "multi-user.target" ];
-      environment = {
-        TZ = "America/Los_Angeles";
+    systemd-nix.units."nocturne-brain.service" = {
+      Unit = {
+        Description = "nocturne pod 4 self-refining companion ml brain";
+        After = [
+          "network-online.target"
+          "tailscaled.service"
+          "nocturne-recorder.service"
+        ];
+        Wants = [ "network-online.target" ];
       };
-      serviceConfig = {
+      Service = {
+        Environment.TZ = "America/Los_Angeles";
         ExecStart = "${lib.getExe brainPython} ${inputs.nocturne}/companion/nocturne_brain.py --url http://eight-pod:3000 --data-dir /var/lib/nocturne-brain --raw-dir /run/nocturne-recorder --trainer-bin ${stagerBin} --http-bind 127.0.0.1:${toString port} --public-url ${publicUrl}";
         EnvironmentFile = config.rv32ima.secrets.templates."nocturne-brain/env".path;
         Restart = "always";
@@ -70,12 +69,13 @@ in
         UMask = "0077";
         ProtectHome = true;
         PrivateDevices = true;
-        CapabilityBoundingSet = "";
+        CapabilityBoundingSet = [ ];
         RestrictAddressFamilies = [
           "AF_INET"
           "AF_INET6"
         ];
       };
+      Install.WantedBy = [ "multi-user.target" ];
     };
 
     rv32ima.machine.tailscale.services.nocturne-brain = {

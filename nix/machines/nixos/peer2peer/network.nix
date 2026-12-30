@@ -149,12 +149,12 @@
 
   # systemd-networkd has DefaultDependencies=no, so on impermanence boots it otherwise starts
   # before /persist/var/lib/openbao-agent is bind-mounted and silently skips creating wg-iris
-  systemd.services.systemd-networkd.unitConfig.RequiresMountsFor =
-    lib.mkIf config.rv32ima.secrets.enable
-      [
-        "/persist"
-        config.rv32ima.secrets.stateDir
-      ];
+  systemd-nix.dropIns."systemd-networkd.service" = lib.mkIf config.rv32ima.secrets.enable {
+    mounts.Unit.RequiresMountsFor = [
+      "/persist"
+      config.rv32ima.secrets.stateDir
+    ];
+  };
 
   # she reads untrusted input, so what comes out of this tunnel only gets th internet: not th tailnet,
   # not podman, not th /24 or anything private behind ghostholding. mangle cuz tailscaled re-inserts

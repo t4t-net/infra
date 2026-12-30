@@ -127,19 +127,22 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-  systemd.services."vintagestory-eval" = {
-    serviceConfig = {
+  systemd-nix.units."vintagestory-eval.service" = {
+    Unit = {
+      Description = "Vintage Story web console / eval server";
+      BindsTo = [ "vintagestory.service" ];
+      After = [ "vintagestory.service" ];
+    };
+    Service = {
       Type = "simple";
       Restart = "always";
       User = "vintagestory";
-      SupplementaryGroups = "systemd-journal";
+      SupplementaryGroups = [ "systemd-journal" ];
       ExecStart = "${evalServer}/bin/vintagestory-eval";
       StandardOutput = "journal";
       StandardError = "journal";
     };
-    bindsTo = [ "vintagestory.service" ];
-    after = [ "vintagestory.service" ];
-    wantedBy = [ "vintagestory.service" ];
+    Install.WantedBy = [ "vintagestory.service" ];
   };
 
   rv32ima.machine.tailscale.services.${cfg.tailscaleService} = {

@@ -165,16 +165,18 @@ in
       "d /nix/var/nix/gcroots/netboot-server 0755 netboot-server netboot-server -"
     ];
 
-    systemd.services.netboot-server = {
-      description = "netboot file server (${cfg.source}-backed)";
-      wantedBy = [ "multi-user.target" ];
-      after = [ "network.target" ];
-      serviceConfig = {
-        ExecStart = netbootServer;
+    systemd-nix.units."netboot-server.service" = {
+      Unit = {
+        Description = "netboot file server (${cfg.source}-backed)";
+        After = [ "network.target" ];
+      };
+      Service = {
+        ExecStart = "${netbootServer}";
         Restart = "on-failure";
         User = "netboot-server";
         Group = "netboot-server";
       };
+      Install.WantedBy = [ "multi-user.target" ];
     };
 
     # th internet doesnt need 2 netboot anything. -I cuz nixos-fw ends in th refuse rule

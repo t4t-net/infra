@@ -149,8 +149,8 @@
       persist.enable = true;
     };
 
-    systemd.services."restic-backups-music" = {
-      serviceConfig.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
-    };
+    systemd-nix.dropIns."restic-backups-music.service".caps.Service.AmbientCapabilities = [
+      "CAP_DAC_READ_SEARCH"
+    ];
   };
 }

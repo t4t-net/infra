@@ -335,27 +335,32 @@ in
       contents = ''{{- with secret "${cfg.discord.secretPath}" -}}{{ .Data.data.discord_webhook }}{{- end -}}'';
     };
 
-    systemd.services.hydra-deploy = {
-      description = "deploy this machine's latest ${build}";
-      wants = [ "network-online.target" ];
-      after = [ "network-online.target" ];
-      # the switch would otherwise restart (i.e. kill) the thing doing the switching
-      restartIfChanged = false;
-      unitConfig.X-StopOnRemoval = false;
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = lib.getExe deployScript;
-        # holds the reboot-notified marker; kept between ticks, gone after a reboot
-        RuntimeDirectory = "hydra-deploy";
-        RuntimeDirectoryPreserve = true;
+    systemd-nix.units = {
+      "hydra-deploy.service" = {
+        Unit = {
+          Description = "deploy this machine's latest ${build}";
+          Wants = [ "network-online.target" ];
+          After = [ "network-online.target" ];
+          X-StopOnRemoval = false;
+        };
+        Service = {
+          Type = "oneshot";
+          # the switch would otherwise restart (i.e. kill) the thing doing the switching
+          X-RestartIfChanged = false;
+          ExecStart = lib.getExe deployScript;
+          # holds the reboot-notified marker; kept between ticks, gone after a reboot
+          RuntimeDirectory = "hydra-deploy";
+          RuntimeDirectoryPreserve = true;
+        };
       };
-    };
 
-    systemd.timers.hydra-deploy = {
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnBootSec = "2min";
-        OnUnitInactiveSec = cfg.interval;
+      "hydra-deploy.timer" = {
+        Unit.Description = "Periodic fleet deploy check";
+        Timer = {
+          OnBootSec = "2min";
+          OnUnitInactiveSec = cfg.interval;
+        };
+        Install.WantedBy = [ "timers.target" ];
       };
     };
   };

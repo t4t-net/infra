@@ -14,6 +14,7 @@
   imports = [
     inputs.disko.nixosModules.disko
     inputs.home-manager.nixosModules.home-manager
+    inputs.systemd-nix.nixosModules.default
     ../shared/nix-config.nix
     ../shared/nixpkgs.nix
     ./default.nix

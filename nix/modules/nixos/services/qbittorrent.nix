@@ -47,10 +47,10 @@ in
       };
     };
 
-    systemd.services.qbittorrent.serviceConfig = {
+    systemd-nix.dropIns."qbittorrent.service".t4t.Service = {
       # Match rtorrent's umask so the *arrs can pick up completed downloads
       UMask = "0000";
-      LimitNOFILE = "262144";
+      LimitNOFILE = 262144;
     };
 
     systemd.tmpfiles.rules = [

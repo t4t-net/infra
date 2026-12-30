@@ -135,10 +135,79 @@ in
       };
     };
 
-    systemd.services.alertmanager = {
-      after = [ "openbao-agent.service" ];
-      unitConfig.ConditionPathExists = envFile;
-    };
+    systemd-nix =
+      { systemd, ... }:
+      {
+        dropIns = {
+          "alertmanager.service".openbao.Unit = {
+            After = [ "openbao-agent.service" ];
+            ConditionPathExists = envFile;
+          };
+          "vmalert-main.service".deps.Unit = {
+            After = [
+              "victoriametrics.service"
+              "alertmanager.service"
+            ];
+            Wants = [
+              "victoriametrics.service"
+              "alertmanager.service"
+            ];
+          };
+          "vmalert-logs.service" = lib.mkIf config.services.victorialogs.enable {
+            deps.Unit = {
+              After = [
+                "victorialogs.service"
+                "victoriametrics.service"
+                "alertmanager.service"
+              ];
+              Wants = [
+                "victorialogs.service"
+                "victoriametrics.service"
+                "alertmanager.service"
+              ];
+            };
+          };
+        };
+
+        units = lib.mkIf cfg.enableHeartbeat {
+          "monitoring-heartbeat.service" = {
+            Unit = {
+              Description = "ping Better Stack dead-man's-switch heartbeat while monitoring is healthy";
+              After = [
+                "network-online.target"
+                "openbao-agent.service"
+              ];
+              Wants = [ "network-online.target" ];
+              ConditionPathExists = heartbeatFile;
+            };
+            Service = {
+              Type = "oneshot";
+              ExecStart = systemd.script {
+                inherit pkgs;
+                name = "monitoring-heartbeat";
+                runtimeInputs = [
+                  config.systemd.package
+                  pkgs.curl
+                ];
+                text = ''
+                  systemctl is-active --quiet victoriametrics.service vmalert-main.service alertmanager.service
+                  url=$(<${heartbeatFile})
+                  curl -fsS --max-time 10 "$url" >/dev/null
+                '';
+              };
+            };
+          };
+
+          "monitoring-heartbeat.timer" = {
+            Unit.Description = "Periodic Better Stack monitoring heartbeat";
+            Timer = {
+              OnBootSec = "2min";
+              OnUnitActiveSec = "5min";
+            };
+            Install.WantedBy = [ "timers.target" ];
+          };
+        };
+      };
 
     services.vmalert.instances.main = {
       enable = true;
@@ -155,17 +224,6 @@ in
       rules = import ./rules.nix;
     };
 
-    systemd.services.vmalert-main = {
-      after = [
-        "victoriametrics.service"
-        "alertmanager.service"
-      ];
-      wants = [
-        "victoriametrics.service"
-        "alertmanager.service"
-      ];
-    };
-
     services.vmalert.instances.logs = lib.mkIf config.services.victorialogs.enable {
       enable = true;
       settings = {
@@ -178,46 +236,6 @@ in
         "evaluationInterval" = "1m";
       };
       rules = import ./log-rules.nix;
-    };
-
-    systemd.services.vmalert-logs = lib.mkIf config.services.victorialogs.enable {
-      after = [
-        "victorialogs.service"
-        "victoriametrics.service"
-        "alertmanager.service"
-      ];
-      wants = [
-        "victorialogs.service"
-        "victoriametrics.service"
-        "alertmanager.service"
-      ];
-    };
-
-    systemd.services.monitoring-heartbeat = lib.mkIf cfg.enableHeartbeat {
-      description = "ping Better Stack dead-man's-switch heartbeat while monitoring is healthy";
-      after = [
-        "network-online.target"
-        "openbao-agent.service"
-      ];
-      wants = [ "network-online.target" ];
-      unitConfig.ConditionPathExists = heartbeatFile;
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = pkgs.writeShellScript "monitoring-heartbeat" ''
-          set -euo pipefail
-          ${config.systemd.package}/bin/systemctl is-active --quiet victoriametrics.service vmalert-main.service alertmanager.service
-          url=$(<${heartbeatFile})
-          ${lib.getExe pkgs.curl} -fsS --max-time 10 "$url" >/dev/null
-        '';
-      };
-    };
-
-    systemd.timers.monitoring-heartbeat = lib.mkIf cfg.enableHeartbeat {
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnBootSec = "2min";
-        OnUnitActiveSec = "5min";
-      };
     };
   };
 }

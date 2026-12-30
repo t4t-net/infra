@@ -341,10 +341,10 @@ in
           "d ${metricsDir} 0755 root root -"
         ];
 
-        systemd.services = lib.mapAttrs' (
+        systemd-nix.dropIns = lib.mapAttrs' (
           name: _:
-          lib.nameValuePair "restic-backups-${name}" {
-            serviceConfig.ExecStartPost = [ "+${mkResticMetrics name}" ];
+          lib.nameValuePair "restic-backups-${name}.service" {
+            metrics.Service.ExecStartPost = "+${mkResticMetrics name}";
           }
         ) cfg.directories;
       }
@@ -365,42 +365,63 @@ in
             };
           };
 
-          # everything under /persist belongs to a different service user, so let restic read it all without being root
-          systemd.services."restic-backups-persist" = {
-            serviceConfig.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
-            requires = lib.optional snapshotted "restic-persist-snapshot.service";
-            after = lib.optional snapshotted "restic-persist-snapshot.service";
-          };
+          systemd-nix =
+            { systemd, ... }:
+            {
+              # everything under /persist belongs to a different service user, so let restic read it all without being root
+              dropIns."restic-backups-persist.service".persist = {
+                Unit = lib.mkIf snapshotted {
+                  Requires = [ "restic-persist-snapshot.service" ];
+                  After = [ "restic-persist-snapshot.service" ];
+                };
+                Service.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
+              };
 
-          # restic's backupPrepareCommand runs as the restic user, so snapshotting lives in its own root unit.
-          # StopWhenUnneeded tears the snapshot down as soon as the backup finishes
-          systemd.services."restic-persist-snapshot" = lib.mkIf snapshotted {
-            path = [
-              config.boot.zfs.package
-              pkgs.util-linux
-            ];
-            unitConfig.StopWhenUnneeded = true;
-            # a deploy mid-backup would otherwise yank the mount out from under restic
-            restartIfChanged = false;
-            serviceConfig = {
-              Type = "oneshot";
-              RemainAfterExit = true;
-              ExecStart = pkgs.writeShellScript "restic-persist-snapshot" ''
-                set -euo pipefail
-                # clean up after a run that died before it could stop us
-                if mountpoint -q ${root}; then umount ${root}; fi
-                zfs destroy ${snapshot} 2>/dev/null || true
-                zfs snapshot ${snapshot}
-                mkdir -p ${root}
-                mount -t zfs ${snapshot} ${root}
-              '';
-              ExecStop = pkgs.writeShellScript "restic-persist-snapshot-cleanup" ''
-                set -euo pipefail
-                if mountpoint -q ${root}; then umount ${root}; fi
-                zfs destroy ${snapshot}
-              '';
+              # restic's backupPrepareCommand runs as the restic user, so snapshotting lives in its own root unit.
+              # StopWhenUnneeded tears the snapshot down as soon as the backup finishes
+              units = lib.mkIf snapshotted {
+                "restic-persist-snapshot.service" = {
+                  Unit = {
+                    Description = "ZFS snapshot /persist for restic backup";
+                    StopWhenUnneeded = true;
+                  };
+                  Service = {
+                    Type = "oneshot";
+                    RemainAfterExit = true;
+                    # a deploy mid-backup would otherwise yank the mount out from under restic
+                    X-RestartIfChanged = false;
+                    ExecStart = systemd.script {
+                      inherit pkgs;
+                      name = "restic-persist-snapshot";
+                      runtimeInputs = [
+                        config.boot.zfs.package
+                        pkgs.util-linux
+                      ];
+                      text = ''
+                        # clean up after a run that died before it could stop us
+                        if mountpoint -q ${root}; then umount ${root}; fi
+                        zfs destroy ${snapshot} 2>/dev/null || true
+                        zfs snapshot ${snapshot}
+                        mkdir -p ${root}
+                        mount -t zfs ${snapshot} ${root}
+                      '';
+                    };
+                    ExecStop = systemd.script {
+                      inherit pkgs;
+                      name = "restic-persist-snapshot-cleanup";
+                      runtimeInputs = [
+                        config.boot.zfs.package
+                        pkgs.util-linux
+                      ];
+                      text = ''
+                        if mountpoint -q ${root}; then umount ${root}; fi
+                        zfs destroy ${snapshot}
+                      '';
+                    };
+                  };
+                };
+              };
             };
-          };
         }
       ))
     ]

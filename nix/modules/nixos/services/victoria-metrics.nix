@@ -323,6 +323,33 @@ in
             }
           ];
         }
+        {
+          job_name = "nocturne";
+          scrape_interval = "15s";
+          static_configs = [
+            {
+              targets = [ "eight-pod.tail09d5b.ts.net:3000" ];
+              labels = {
+                host = "eight-pod";
+                site = "home";
+              };
+            }
+          ];
+        }
+        {
+          job_name = "nocturne-brain";
+          scheme = "https";
+          scrape_interval = "15s";
+          static_configs = [
+            {
+              targets = [ "nocturne-brain.tail09d5b.ts.net" ];
+              labels = {
+                host = "peer2peer";
+                site = "sea";
+              };
+            }
+          ];
+        }
         (mkBlackboxJob {
           name = "blackbox-http";
           module = "http_2xx";

@@ -89,6 +89,12 @@
             ];
             ip = [ "tcp:443" ];
           }
+          # Nocturne Pod 4 daemon /metrics scrape on eight-pod:3000
+          {
+            src = [ "tag:monitoring" ];
+            dst = [ "tag:pod4" ];
+            ip = [ "tcp:3000" ];
+          }
           # fleet journald -> VictoriaLogs write-only ingest proxy (vmauth-vlogs-ingest)
           {
             src = [

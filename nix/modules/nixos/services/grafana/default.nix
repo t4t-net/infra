@@ -31,8 +31,11 @@
 
     services.grafana.enable = true;
     services.grafana.package = pkgs.unstable.grafana;
-    services.grafana.declarativePlugins = [
-      pkgs.grafanaPlugins.victoriametrics-logs-datasource
+    # Grafana 13.4 split prometheus out of bundled core plugins into preinstalled plugins,
+    # and setting declarativePlugins sets preinstall_disabled = true, so declare both from unstable.
+    services.grafana.declarativePlugins = with pkgs.unstable.grafanaPlugins; [
+      prometheus
+      victoriametrics-logs-datasource
     ];
     services.grafana.settings = {
       server = {

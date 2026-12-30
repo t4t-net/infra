@@ -31,6 +31,7 @@ let
   ];
 
   dropSrc = protocol: srcIp: {
+    name = "bogon-${protocol}-${srcIp}";
     inherit protocol;
     match = { inherit srcIp; };
     action = "drop";
@@ -38,6 +39,7 @@ let
   dropPort =
     protocol: ipProto: dstPort:
     {
+      name = "drop-${protocol}-${ipProto}-${toString dstPort}";
       inherit protocol;
       match = { inherit ipProto dstPort; };
       action = "drop";
@@ -164,6 +166,7 @@ in
 
   networking.tcFlower = {
     enable = true;
+    metrics.enable = true;
     blocks.uplink = {
       id = 22;
       direction = "ingress";
@@ -180,6 +183,7 @@ in
         ++ (map (dropPort "ipv6" "udp") blockedUdpPorts)
         ++ [
           {
+            name = "police-icmpv4";
             protocol = "ip";
             match.ipProto = "icmp";
             action.police = {
@@ -188,6 +192,7 @@ in
             };
           }
           {
+            name = "police-icmpv6";
             protocol = "ipv6";
             match.ipProto = "icmpv6";
             action.police = {

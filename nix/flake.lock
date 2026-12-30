@@ -590,11 +590,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798657100,
-        "narHash": "sha256-MRK5JBUPD52rLMOLCuImisnjFTbnlpgEelwMtH434HI=",
+        "lastModified": 1798657590,
+        "narHash": "sha256-r5JLkbUxhlKqIUeDia4VFvdWiiLM3pZIuFXd9YuJxxc=",
         "owner": "t4t-net",
         "repo": "nixos-sn2410",
-        "rev": "cec3d679fdc1909f1f34980e9be82f43ce89deb7",
+        "rev": "043163adbd49685e081e6502d529e982e1bce981",
         "type": "github"
       },
       "original": {

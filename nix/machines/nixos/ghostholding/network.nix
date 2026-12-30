@@ -1,4 +1,48 @@
 { lib, pkgs, ... }:
+let
+  # Anti-spoof & RFC1918/CGNAT bogons on uplink ingress.
+  # 169.254.0.0/16 is intentionally omitted because cofractal's uplink gateway is 169.254.169.254.
+  uplinkBogonV4 = [
+    "23.190.72.0/24" # our own pub prefix
+    "199.255.18.181/32" # ghostholding's own uplink IP
+    "127.0.0.0/8"
+    "10.0.0.0/8"
+    "172.16.0.0/12"
+    "192.168.0.0/16"
+    "100.64.0.0/10"
+  ];
+  # fe80::/10 is intentionally omitted for link-local ND/BGP.
+  uplinkBogonV6 = [
+    "2620:c2:2000::/48" # our own pub prefix
+    "fc00::/7"
+  ];
+
+  # Ports that should never be reachable from the internet (internal metrics + scan/amp noise).
+  blockedTcpPorts = [
+    23 # telnet
+    139 # netbios
+    445 # smb
+    9100 # node_exporter
+  ];
+  blockedUdpPorts = [
+    161 # snmp
+    1900 # ssdp
+    11211 # memcached
+  ];
+
+  dropSrc = protocol: srcIp: {
+    inherit protocol;
+    match = { inherit srcIp; };
+    action = "drop";
+  };
+  dropPort =
+    protocol: ipProto: dstPort:
+    {
+      inherit protocol;
+      match = { inherit ipProto dstPort; };
+      action = "drop";
+    };
+in
 {
   networking.useDHCP = lib.mkDefault false;
   networking.useNetworkd = true;
@@ -117,6 +161,43 @@
   };
 
   networking.firewall.allowedUDPPorts = [ 51820 ];
+
+  networking.tcFlower = {
+    enable = true;
+    blocks.uplink = {
+      id = 22;
+      direction = "ingress";
+      interfaces = [
+        "swp1"
+        "swp2"
+      ];
+      rules =
+        (map (dropSrc "ip") uplinkBogonV4)
+        ++ (map (dropSrc "ipv6") uplinkBogonV6)
+        ++ (map (dropPort "ip" "tcp") blockedTcpPorts)
+        ++ (map (dropPort "ipv6" "tcp") blockedTcpPorts)
+        ++ (map (dropPort "ip" "udp") blockedUdpPorts)
+        ++ (map (dropPort "ipv6" "udp") blockedUdpPorts)
+        ++ [
+          {
+            protocol = "ip";
+            match.ipProto = "icmp";
+            action.police = {
+              rate = "10mbit";
+              burst = "256k";
+            };
+          }
+          {
+            protocol = "ipv6";
+            match.ipProto = "icmpv6";
+            action.police = {
+              rate = "10mbit";
+              burst = "256k";
+            };
+          }
+        ];
+    };
+  };
 
   # HAHAHAHAHAHAHAHAHAHA we are VERY funny here
   systemd-nix =

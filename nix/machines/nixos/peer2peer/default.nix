@@ -23,7 +23,7 @@
       enable = true;
       baseUrl = "http://peer2peer.sea.t4t.net:8787";
       source = "zoomies";
-      clientInterface = "bond0";
+      clientInterface = "br0";
       clientNetwork = "23.190.72.0/24";
     };
 

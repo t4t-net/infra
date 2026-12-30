@@ -24,6 +24,7 @@ in
 
     services.openbao = {
       enable = true;
+      plugins = [ pkgs.openbaoPlugins.kms-aws ];
       settings = {
         ui = true;
         cluster_addr = "https://secrets.tail09d5b.ts.net:8201";

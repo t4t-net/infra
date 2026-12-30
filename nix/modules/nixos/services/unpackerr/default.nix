@@ -282,7 +282,7 @@
         '';
       in
       {
-        image = "golift/unpackerr:latest";
+        image = "docker.io/golift/unpackerr:latest";
         autoStart = true;
         environmentFiles = [
           config.rv32ima.secrets.templates."unpackerr/environment".path

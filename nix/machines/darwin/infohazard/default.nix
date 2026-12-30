@@ -41,6 +41,9 @@
     nix.settings.trusted-public-keys = [
       "cache.t4t.net-luna-sandbox-1:oq2Im28mKFI7uiMhHJQOlj7U25RJmHsKSVBSVdvoqHI="
     ];
+    # microvm-store-disk.erofs + nixos-system-luna-sandbox set allowSubstitutes = false,
+    # so override tht here so infohazard pulls th cached arm64 closure from cache.t4t.net
+    nix.settings.always-allow-substitutes = true;
     nix.buildMachines = [
       (self.lib.machineAsBuilder "peer2peer")
       (self.lib.machineAsBuilder "psychoboost")

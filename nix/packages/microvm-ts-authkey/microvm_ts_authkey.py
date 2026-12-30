@@ -188,7 +188,7 @@ def main(argv: list[str] | None = None) -> int:
     if creds is None:
         remove_if_exists(args.output)
         print(
-            f"microvm-ts-authkey: OAuth credentials not found at {args.oauth_env}; skipping automatic enrollment",
+            "microvm-ts-authkey: configured env file is missing or incomplete; skipping automatic enrollment",
             file=sys.stderr,
         )
         return 0

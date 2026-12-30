@@ -458,6 +458,32 @@
     }
 
     {
+      name = "backups";
+      rules = [
+        {
+          alert = "ResticBackupFailed";
+          expr = ''node_systemd_unit_state{job="tailscale-node-exporter", name=~"restic-backups-.*\\.service", state="failed"} == 1'';
+          "for" = "5m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "{{ $labels.name }} failed on {{ $labels.tailscale_hostname }}";
+            description = "systemd backup unit {{ $labels.name }} on {{ $labels.tailscale_hostname }} is in failed state.";
+          };
+        }
+        {
+          alert = "ResticBackupStale";
+          expr = ''(time() - restic_backup_last_success_timestamp_seconds{job="tailscale-node-exporter"}) > 36 * 3600'';
+          "for" = "15m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "restic backup {{ $labels.repo }} stale on {{ $labels.tailscale_hostname }}";
+            description = "restic repo {{ $labels.repo }} on {{ $labels.tailscale_hostname }} hasn't recorded a fresh snapshot in {{ $value | humanizeDuration }}.";
+          };
+        }
+      ];
+    }
+
+    {
       name = "monitoring-self";
       rules = [
         {

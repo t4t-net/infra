@@ -8,6 +8,8 @@ let
   cfg = config.rv32ima.machine.backup;
   hostName = config.networking.hostName;
   fqdn = config.networking.fqdn;
+  metricsDir = "/var/lib/restic-metrics";
+  textfileDir = "/var/lib/prometheus-node-exporter-text-files";
 
   secretOpts = {
     owner = config.users.users."restic".name;
@@ -56,6 +58,151 @@ let
         -o ServerAliveCountMax=3 \
         ${lib.escapeShellArg "${cfg.remoteUser}@${cfg.remoteHost}"} \
         restic
+    '';
+
+  # Runs as root via systemd's `+` ExecStartPost prefix so it can publish to node_exporter's
+  # root-owned textfile dir, while dropping to restic:restic for `restic` subprocess calls so
+  # the cache dir stays owned by restic. Multi-repo hosts merge all per-repo JSON files into
+  # one combined restic.prom under flock so node_exporter never sees duplicate MetricFamilies.
+  mkResticMetrics =
+    name:
+    let
+      sshProg = mkResticSsh name;
+      resticUser = config.users.users."restic".name;
+      resticGroup = config.users.users."restic".group;
+    in
+    pkgs.writers.writePython3 "restic-metrics-${lib.strings.sanitizeDerivationName name}" {
+      flakeIgnore = [ "E501" ];
+    } ''
+      import datetime
+      import fcntl
+      import json
+      import os
+      import pathlib
+      import subprocess
+      import time
+
+      REPO = ${builtins.toJSON name}
+      RESTIC = ${builtins.toJSON "${pkgs.restic}/bin/restic"}
+      SSH_PROG = ${builtins.toJSON "${sshProg}"}
+      USER = ${builtins.toJSON resticUser}
+      GROUP = ${builtins.toJSON resticGroup}
+      METRICS_DIR = pathlib.Path(${builtins.toJSON metricsDir})
+      TEXTFILE_DIR = pathlib.Path(${builtins.toJSON textfileDir})
+
+
+      def run_restic(*args):
+          out = subprocess.check_output(
+              [RESTIC, "-o", f"rclone.program={SSH_PROG}", *args],
+              user=USER,
+              group=GROUP,
+          )
+          return json.loads(out) if out.strip() else None
+
+
+      def prom_escape(val):
+          return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+      def main():
+          snaps = run_restic("snapshots", "--json") or []
+          stats = run_restic("stats", "--mode", "raw-data", "--json") or {}
+
+          last_ts = int(time.time())
+          last_bytes = None
+          last_files = None
+          if snaps:
+              latest = max(snaps, key=lambda s: s.get("time", ""))
+              if latest.get("time"):
+                  last_ts = int(datetime.datetime.fromisoformat(latest["time"]).timestamp())
+              summary = latest.get("summary") or {}
+              if "total_bytes_processed" in summary:
+                  last_bytes = int(summary["total_bytes_processed"])
+              if "total_files_processed" in summary:
+                  last_files = int(summary["total_files_processed"])
+
+          record = {
+              "repo": REPO,
+              "last_success_ts": last_ts,
+              "snapshot_count": len(snaps),
+              "total_size_bytes": int(stats.get("total_size", 0)),
+              "total_blob_count": int(stats.get("total_blob_count", 0)),
+              "last_snapshot_bytes": last_bytes,
+              "last_snapshot_files": last_files,
+          }
+
+          METRICS_DIR.mkdir(parents=True, exist_ok=True)
+          TEXTFILE_DIR.mkdir(parents=True, exist_ok=True)
+
+          with open(METRICS_DIR / ".lock", "w") as lock:
+              fcntl.flock(lock, fcntl.LOCK_EX)
+
+              rec_tmp = METRICS_DIR / f"{REPO}.json.tmp.{os.getpid()}"
+              rec_tmp.write_text(json.dumps(record))
+              os.replace(rec_tmp, METRICS_DIR / f"{REPO}.json")
+
+              records = []
+              for p in sorted(METRICS_DIR.glob("*.json")):
+                  try:
+                      records.append(json.loads(p.read_text()))
+                  except Exception:
+                      pass
+
+              metrics = [
+                  (
+                      "restic_backup_last_success_timestamp_seconds",
+                      "Unix timestamp of the most recent restic snapshot.",
+                      "last_success_ts",
+                  ),
+                  (
+                      "restic_backup_snapshot_count",
+                      "Total number of snapshots in the restic repository.",
+                      "snapshot_count",
+                  ),
+                  (
+                      "restic_backup_total_size_bytes",
+                      "Deduplicated raw-data size of the restic repository in bytes.",
+                      "total_size_bytes",
+                  ),
+                  (
+                      "restic_backup_total_blob_count",
+                      "Total number of blobs in the restic repository.",
+                      "total_blob_count",
+                  ),
+                  (
+                      "restic_backup_last_snapshot_bytes",
+                      "Total bytes processed in the most recent restic snapshot.",
+                      "last_snapshot_bytes",
+                  ),
+                  (
+                      "restic_backup_last_snapshot_files",
+                      "Total files processed in the most recent restic snapshot.",
+                      "last_snapshot_files",
+                  ),
+              ]
+
+              lines = []
+              for metric_name, help_text, field in metrics:
+                  samples = [
+                      (r["repo"], r[field])
+                      for r in records
+                      if r.get(field) is not None
+                  ]
+                  if not samples:
+                      continue
+                  lines.append(f"# HELP {metric_name} {help_text}")
+                  lines.append(f"# TYPE {metric_name} gauge")
+                  for repo, val in samples:
+                      lines.append(f'{metric_name}{{repo="{prom_escape(repo)}"}} {val}')
+
+              prom_tmp = TEXTFILE_DIR / f"restic.prom.tmp.{os.getpid()}"
+              prom_tmp.write_text("\n".join(lines) + "\n")
+              os.chmod(prom_tmp, 0o644)
+              os.replace(prom_tmp, TEXTFILE_DIR / "restic.prom")
+
+
+      if __name__ == "__main__":
+          main()
     '';
 in
 {
@@ -186,6 +333,17 @@ in
             ] ++ (dir.extraConfig.extraOptions or [ ]);
           }
           // (removeAttrs dir.extraConfig [ "extraOptions" ])
+        ) cfg.directories;
+
+        systemd.tmpfiles.rules = [
+          "d ${metricsDir} 0755 root root -"
+        ];
+
+        systemd.services = lib.mapAttrs' (
+          name: _:
+          lib.nameValuePair "restic-backups-${name}" {
+            serviceConfig.ExecStartPost = [ "+${mkResticMetrics name}" ];
+          }
         ) cfg.directories;
       }
 

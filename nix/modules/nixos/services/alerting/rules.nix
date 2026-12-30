@@ -299,6 +299,66 @@
           };
         }
         {
+          alert = "CertdDown";
+          expr = ''up{job="certd"} == 0'';
+          "for" = "5m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "certd /metrics unreachable on {{ $labels.host }}";
+            description = "vmagent cannot scrape certd on {{ $labels.host }} ({{ $labels.instance }}) for 5 minutes.";
+          };
+        }
+        {
+          alert = "CertdReconcileFailed";
+          expr = ''certd_last_reconcile_success{job="certd"} == 0'';
+          "for" = "30m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "certd failing on {{ $labels.host }}";
+            description = "certd on {{ $labels.host }} has failed to reconcile machine/SSH certificates for 30 minutes.";
+          };
+        }
+        {
+          alert = "MachineX509CertExpiringCritical";
+          expr = ''(certd_x509_not_after_timestamp_seconds{job="certd"} - time()) < 7 * 86400'';
+          "for" = "10m";
+          labels.severity = "page";
+          annotations = {
+            summary = "machine X.509 cert on {{ $labels.host }} expires in <7 days";
+            description = "certd machine certificate on {{ $labels.host }} expires in {{ $value | humanizeDuration }}.";
+          };
+        }
+        {
+          alert = "MachineX509CertExpiringSoon";
+          expr = ''(certd_x509_not_after_timestamp_seconds{job="certd"} - time()) < 30 * 86400'';
+          "for" = "1h";
+          labels.severity = "warn";
+          annotations = {
+            summary = "machine X.509 cert on {{ $labels.host }} expires in <30 days";
+            description = "certd machine certificate on {{ $labels.host }} expires in {{ $value | humanizeDuration }}.";
+          };
+        }
+        {
+          alert = "MachineSSHCertExpiringCritical";
+          expr = ''(certd_ssh_valid_before_timestamp_seconds{job="certd"} - time()) < 2 * 86400'';
+          "for" = "10m";
+          labels.severity = "page";
+          annotations = {
+            summary = "SSH host cert on {{ $labels.host }} expires in <2 days";
+            description = "certd SSH host certificate on {{ $labels.host }} expires in {{ $value | humanizeDuration }}.";
+          };
+        }
+        {
+          alert = "MachineSSHCertExpiringSoon";
+          expr = ''(certd_ssh_valid_before_timestamp_seconds{job="certd"} - time()) < 5 * 86400'';
+          "for" = "1h";
+          labels.severity = "warn";
+          annotations = {
+            summary = "SSH host cert on {{ $labels.host }} expires in <5 days";
+            description = "certd SSH host certificate on {{ $labels.host }} expires in {{ $value | humanizeDuration }}.";
+          };
+        }
+        {
           alert = "ServiceProbeDown";
           expr = ''probe_success{job="blackbox-http", service!~"step-ca|openbao"} == 0'';
           "for" = "5m";

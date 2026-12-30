@@ -202,6 +202,61 @@ in
           ];
         }
         {
+          job_name = "certd";
+          scrape_interval = "30s";
+          static_configs = [
+            {
+              targets = [ "cert-authority.tail09d5b.ts.net:9402" ];
+              labels = {
+                host = "cert-authority";
+                site = "sfo";
+              };
+            }
+            {
+              targets = [ "secrets.tail09d5b.ts.net:9402" ];
+              labels = {
+                host = "secrets";
+                site = "sfo";
+              };
+            }
+            {
+              targets = [ "monitoring.tail09d5b.ts.net:9402" ];
+              labels = {
+                host = "monitoring";
+                site = "sfo";
+              };
+            }
+            {
+              targets = [ "ghostholding.tail09d5b.ts.net:9402" ];
+              labels = {
+                host = "ghostholding";
+                site = "sea";
+              };
+            }
+            {
+              targets = [ "peer2peer.tail09d5b.ts.net:9402" ];
+              labels = {
+                host = "peer2peer";
+                site = "sea";
+              };
+            }
+            {
+              targets = [ "pawpatch.tail09d5b.ts.net:9402" ];
+              labels = {
+                host = "pawpatch";
+                site = "sea";
+              };
+            }
+            {
+              targets = [ "psychoboost.tail09d5b.ts.net:9402" ];
+              labels = {
+                host = "psychoboost";
+                site = "sea";
+              };
+            }
+          ];
+        }
+        {
           job_name = "smartctl";
           scrape_interval = "60s";
           static_configs = [

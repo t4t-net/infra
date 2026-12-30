@@ -6,136 +6,280 @@
   ...
 }:
 let
+  cfg = config.rv32ima.machine.certificate;
   fqdn = "${config.networking.hostName}.${config.networking.domain}";
   tailnetFqdn = "${config.networking.hostName}.tail09d5b.ts.net";
-  certDir = "/var/lib/acme/${fqdn}";
-  rootCA = ../../../certificates/root-ca.crt;
-  sshUserCA = ../../../certificates/ssh-user-ca.pub;
-  caURL = "https://ca.t4t.net";
 
   # Host key path varies when impermanence moves keys to /persist/etc/ssh/
   ed25519HostKey = lib.findFirst (k: k.type == "ed25519") null config.services.openssh.hostKeys;
   sshHostKeyPath =
     if ed25519HostKey != null then ed25519HostKey.path else "/etc/ssh/ssh_host_ed25519_key";
 
+  domains = [
+    fqdn
+    tailnetFqdn
+  ]
+  ++ cfg.extraDomainNames;
+
+  sshPrincipals = [
+    fqdn
+    config.networking.hostName
+    tailnetFqdn
+  ]
+  ++ cfg.extraSshPrincipals;
+
+  certdConfig = {
+    ca_url = cfg.caUrl;
+    root_ca_path = "${cfg.rootCA}";
+    state_dir = cfg.stateDir;
+    group = cfg.group;
+    metrics_listen_addr = cfg.metricsListenAddr;
+    ready_target = cfg.readyTarget;
+    check_every = cfg.checkEvery;
+    http_timeout = "30s";
+    x509 = {
+      directory_url = cfg.directoryUrl;
+      email = cfg.email;
+      domains = domains;
+      http01_listen_addr = cfg.http01ListenAddr;
+      renew_before_frac = 1.0 / 3.0;
+      seed_from_dir = lib.optionalString (cfg.seedFromDir != null) cfg.seedFromDir;
+      reload_units = cfg.reloadUnits;
+    };
+    ssh = {
+      host_key_path = sshHostKeyPath;
+      host_pub_key_path = "${sshHostKeyPath}.pub";
+      cert_path = "${sshHostKeyPath}-cert.pub";
+      host_ca_pub_path = "${cfg.sshHostCA}";
+      key_id = fqdn;
+      principals = sshPrincipals;
+      x5c_provisioner = "x5c";
+      sshpop_provisioner = "sshpop";
+      renew_before_frac = 1.0 / 3.0;
+      reload_units = [ "sshd.service" ];
+    };
+  };
+
+  configFile = (pkgs.formats.json { }).generate "certd.json" certdConfig;
 in
 {
-  config = lib.mkMerge [
-    (lib.optionalAttrs (options ? rv32ima && options.rv32ima ? machine && options.rv32ima.machine ? impermanence) {
-      rv32ima.machine.impermanence.extraPersistDirectories = [
-        {
-          path = /var/lib/acme;
-          mode = "0755";
-          owner = "acme";
-          group = "acme";
-        }
-      ];
-    })
-    {
-      security.acme.acceptTerms = true;
-    security.acme.certs.${fqdn} = {
-      email = "ellie@t4t.net";
-      server = "https://ca.t4t.net/acme/acme/directory";
-      extraDomainNames = [
-        tailnetFqdn
-      ];
-      # When nginx owns port 80, step aside to a high port and let nginx proxy the challenge.
-      listenHTTP = if config.services.nginx.enable then ":1360" else ":80";
+  options.rv32ima.machine.certificate = {
+    enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Enable the certd machine X.509 and SSH host certificate daemon.";
     };
 
-    networking.firewall.allowedTCPPorts = [ 80 ];
-
-    # Proxy the ACME HTTP-01 challenge through nginx when it's present.
-    services.nginx.virtualHosts.${fqdn} = lib.mkIf config.services.nginx.enable {
-      locations."/.well-known/acme-challenge/" = {
-        proxyPass = "http://127.0.0.1:1360";
-        extraConfig = "proxy_set_header Host $host;";
-      };
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = pkgs.rv32ima.certd;
+      defaultText = lib.literalExpression "pkgs.rv32ima.certd";
+      description = "The certd package to run.";
     };
 
-    # Trust t4t.net SSH host certificates for all users on this machine.
-    programs.ssh.knownHosts."t4t.net-ssh-ca" = {
-      certAuthority = true;
-      hostNames = [
-        "*"
-      ];
-      publicKey = lib.fileContents ../../../certificates/ssh-host-ca.pub;
+    caUrl = lib.mkOption {
+      type = lib.types.str;
+      default = "https://ca.t4t.net";
+      description = "Base URL of the step-ca authority.";
     };
 
-    services.openssh.extraConfig = ''
-      HostCertificate ${sshHostKeyPath}-cert.pub
-    '';
+    directoryUrl = lib.mkOption {
+      type = lib.types.str;
+      default = "${cfg.caUrl}/acme/acme/directory";
+      description = "ACME directory URL for machine X.509 certificates.";
+    };
 
-    # Bootstrap SSH host certificate: exchange x509 cert (x5c) then immediately
-    # renew via SSHPOP to get a full-duration cert. x5c issues short-lived certs
-    # (8h max), SSHPOP renews to a standard duration. Runs at boot and on ACME renewal.
-    systemd.services."machine-ssh-certificate" = {
-      description = "Exchange machine x509 certificate for SSH host certificate";
-      after = [ "acme-order-renew-${fqdn}.service" ];
-      wants = [ "acme-order-renew-${fqdn}.service" ];
-      wantedBy = [
-        "multi-user.target"
-        "acme-order-renew-${fqdn}.service"
-      ];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        ExecStart = pkgs.writeShellScript "machine-ssh-certificate" ''
-          set -euo pipefail
-          ${pkgs.step-cli}/bin/step ssh certificate \
-            --host \
-            --sign \
-            --provisioner=x5c \
-            --x5c-cert=${certDir}/fullchain.pem \
-            --x5c-key=${certDir}/key.pem \
-            --ca-url=${caURL} \
-            --root=${rootCA} \
-            --principal=${fqdn} \
-            --principal=${config.networking.hostName} \
-            --principal=${tailnetFqdn} \
-            --force \
-            ${fqdn} \
-            ${sshHostKeyPath}.pub
-          ${pkgs.step-cli}/bin/step ssh renew \
-            --provisioner=sshpop \
-            --ca-url=${caURL} \
-            --root=${rootCA} \
-            --force \
-            ${sshHostKeyPath}-cert.pub \
-            ${sshHostKeyPath}
-          ${pkgs.systemd}/bin/systemctl reload sshd.service
+    email = lib.mkOption {
+      type = lib.types.str;
+      default = "ellie@t4t.net";
+      description = "Contact email registered on the ACME account.";
+    };
+
+    rootCA = lib.mkOption {
+      type = lib.types.path;
+      default = ../../../certificates/root-ca.crt;
+      description = "Root CA certificate used to verify step-ca and issued machine certs.";
+    };
+
+    sshHostCA = lib.mkOption {
+      type = lib.types.path;
+      default = ../../../certificates/ssh-host-ca.pub;
+      description = "SSH Host CA public key used to verify SSH host certificates.";
+    };
+
+    stateDir = lib.mkOption {
+      type = lib.types.str;
+      default = "/var/lib/certd";
+      description = "Directory where certd stores the machine X.509 cert, key, and ACME account key.";
+    };
+
+    group = lib.mkOption {
+      type = lib.types.str;
+      default = "certd";
+      description = "Group granted read access to the machine certificate private key.";
+    };
+
+    seedFromDir = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = "/var/lib/acme/${fqdn}";
+      description = "Optional legacy directory to seed an existing valid cert/key from on first run.";
+    };
+
+    extraDomainNames = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Additional DNS SANs to include on the machine X.509 certificate.";
+    };
+
+    extraSshPrincipals = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Additional SSH host principals beyond FQDN, short hostname, and tailnet FQDN.";
+    };
+
+    reloadUnits = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Systemd units to try-reload-or-restart when the machine X.509 certificate changes.";
+    };
+
+    http01ListenAddr = lib.mkOption {
+      type = lib.types.str;
+      default = if config.services.nginx.enable then "127.0.0.1:1360" else ":80";
+      description = "Address for certd's ephemeral HTTP-01 challenge server.";
+    };
+
+    checkEvery = lib.mkOption {
+      type = lib.types.str;
+      default = "15m";
+      description = "Maximum interval between certificate reconciliation checks.";
+    };
+
+    metricsListenAddr = lib.mkOption {
+      type = lib.types.str;
+      default = ":9402";
+      description = "Listen address for certd's Prometheus /metrics and /healthz HTTP endpoint (Tailscale-only; not opened in public firewall).";
+    };
+
+    certDir = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      default = cfg.stateDir;
+      description = "Directory containing fullchain.pem, cert.pem, and key.pem.";
+    };
+
+    certFile = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      default = "${cfg.stateDir}/fullchain.pem";
+      description = "Path to the machine X.509 full certificate chain PEM.";
+    };
+
+    keyFile = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      default = "${cfg.stateDir}/key.pem";
+      description = "Path to the machine X.509 private key PEM.";
+    };
+
+    sshCertFile = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      default = "${sshHostKeyPath}-cert.pub";
+      description = "Path to the OpenSSH host certificate.";
+    };
+
+    readyTarget = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      default = "certd-certificates-valid.target";
+      description = "Systemd target activated by certd once valid machine X.509 certificates are on disk.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable (
+    lib.mkMerge [
+      (lib.optionalAttrs (options ? rv32ima && options.rv32ima ? machine && options.rv32ima.machine ? impermanence) {
+        rv32ima.machine.impermanence.extraPersistDirectories = [
+          {
+            path = /. + cfg.stateDir;
+            mode = "0750";
+            owner = "root";
+            group = cfg.group;
+          }
+        ];
+      })
+      {
+        users.groups.${cfg.group} = { };
+
+        systemd.tmpfiles.rules = [
+          "d ${cfg.stateDir} 0750 root ${cfg.group} -"
+        ];
+
+        networking.firewall.allowedTCPPorts = [ 80 ];
+
+        # Proxy the ACME HTTP-01 challenge through nginx when it owns port 80.
+        services.nginx.virtualHosts.${fqdn} = lib.mkIf config.services.nginx.enable {
+          serverAliases = [
+            tailnetFqdn
+          ]
+          ++ cfg.extraDomainNames;
+          locations."/.well-known/acme-challenge/" = {
+            proxyPass =
+              let
+                target =
+                  if lib.hasPrefix ":" cfg.http01ListenAddr then
+                    "127.0.0.1${cfg.http01ListenAddr}"
+                  else
+                    cfg.http01ListenAddr;
+              in
+              "http://${target}";
+            extraConfig = "proxy_set_header Host $host;";
+          };
+        };
+
+        # Trust t4t.net SSH host certificates for all users on this machine.
+        programs.ssh.knownHosts."t4t.net-ssh-ca" = {
+          certAuthority = true;
+          hostNames = [
+            "*"
+          ];
+          publicKey = lib.fileContents cfg.sshHostCA;
+        };
+
+        services.openssh.extraConfig = ''
+          HostCertificate ${sshHostKeyPath}-cert.pub
         '';
-      };
-    };
 
-    # Renew SSH host certificate via SSHPOP before it expires.
-    systemd.timers."machine-ssh-certificate-renew" = {
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnBootSec = "15m";
-        OnUnitActiveSec = "8h";
-        RandomizedDelaySec = "10m";
-      };
-    };
+        systemd.targets.certd-certificates-valid = {
+          description = "Machine certificates managed by certd are present and valid";
+          after = [ "certd.service" ];
+        };
 
-    systemd.services."machine-ssh-certificate-renew" = {
-      description = "Renew SSH host certificate via SSHPOP";
-      unitConfig.ConditionPathExists = "${sshHostKeyPath}-cert.pub";
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = pkgs.writeShellScript "machine-ssh-certificate-renew" ''
-          set -euo pipefail
-          ${pkgs.step-cli}/bin/step ssh renew \
-            --provisioner=sshpop \
-            --ca-url=${caURL} \
-            --root=${rootCA} \
-            --force \
-            ${sshHostKeyPath}-cert.pub \
-            ${sshHostKeyPath}
-          ${pkgs.systemd}/bin/systemctl reload sshd.service
-        '';
-      };
-    };
-    }
-  ];
+        systemd.services.certd = {
+          description = "Machine X.509 and SSH host certificate daemon";
+          wantedBy = [ "multi-user.target" ];
+          after = [
+            "network-online.target"
+            "tailscaled.service"
+            "step-ca.service"
+          ];
+          wants = [
+            "network-online.target"
+            "tailscaled.service"
+          ];
+          restartTriggers = [ configFile ];
+          serviceConfig = {
+            Type = "notify";
+            NotifyAccess = "main";
+            ExecStart = "${lib.getExe cfg.package} --config=${configFile} --systemctl=${pkgs.systemd}/bin/systemctl";
+            ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
+            Restart = "always";
+            RestartSec = "5s";
+            UMask = "0027";
+          };
+        };
+      }
+    ]
+  );
 }

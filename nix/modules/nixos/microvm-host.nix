@@ -380,7 +380,7 @@ let
         "--output=${outFile}"
         "--oauth-env=${tsOauthEnvPath}"
         "--tags=${lib.concatStringsSep "," guestTags}"
-        "--description=microvm:${hostName}:${vmName}"
+        "--description=microvm-${hostName}-${vmName}"
         "--tailnet=${tsAutoAuth.tailnet}"
         "--expiry-seconds=${toString tsAutoAuth.expirySeconds}"
       ];

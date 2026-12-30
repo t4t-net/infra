@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 import urllib.error
@@ -85,6 +86,12 @@ def exchange_oauth_token(
     return token
 
 
+def sanitize_description(description: str) -> str:
+    """Tailscale API key descriptions allow only alphanumeric, space, and hyphen (max 50 chars)."""
+    cleaned = re.sub(r"[^A-Za-z0-9 -]+", "-", description).strip()
+    return (cleaned or "microvm-auto-enroll")[:50]
+
+
 def mint_auth_key(
     api_base: str,
     tailnet: str,
@@ -108,7 +115,7 @@ def mint_auth_key(
                 }
             },
             "expirySeconds": expiry_seconds,
-            "description": description,
+            "description": sanitize_description(description),
         }
     ).encode("utf-8")
     req = urllib.request.Request(

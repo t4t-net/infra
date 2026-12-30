@@ -129,17 +129,9 @@
       compression = "none";
     };
 
-    systemd-nix.dropIns = {
-      "restic-backups-postgresql.service".pg = {
-        Unit = {
-          Requires = [ "postgresqlBackup-grafana.service" ];
-          After = [ "postgresqlBackup-grafana.service" ];
-        };
-        # th dump is postgres-only, let restic read it without being root
-        Service.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
-      };
-
-      "restic-backups-tsidp.service".caps.Service.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
+    systemd-nix.dropIns."restic-backups-postgresql.service".pg.Unit = {
+      Requires = [ "postgresqlBackup-grafana.service" ];
+      After = [ "postgresqlBackup-grafana.service" ];
     };
 
     system.primaryUser = "ellie";

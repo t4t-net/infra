@@ -344,6 +344,8 @@ in
         systemd-nix.dropIns = lib.mapAttrs' (
           name: _:
           lib.nameValuePair "restic-backups-${name}.service" {
+            # restic runs as an unprivileged user while backing up files owned by other service users
+            caps.Service.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
             metrics.Service.ExecStartPost = "+${mkResticMetrics name}";
           }
         ) cfg.directories;
@@ -368,13 +370,11 @@ in
           systemd-nix =
             { systemd, ... }:
             {
-              # everything under /persist belongs to a different service user, so let restic read it all without being root
-              dropIns."restic-backups-persist.service".persist = {
-                Unit = lib.mkIf snapshotted {
+              dropIns = lib.optionalAttrs snapshotted {
+                "restic-backups-persist.service".persist.Unit = {
                   Requires = [ "restic-persist-snapshot.service" ];
                   After = [ "restic-persist-snapshot.service" ];
                 };
-                Service.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
               };
 
               # restic's backupPrepareCommand runs as the restic user, so snapshotting lives in its own root unit.

@@ -108,12 +108,9 @@ in
           };
         };
 
-        dropIns."restic-backups-openbao.service".raft = {
-          Unit = {
-            Requires = [ "openbao-raft-snapshot.service" ];
-            After = [ "openbao-raft-snapshot.service" ];
-          };
-          Service.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
+        dropIns."restic-backups-openbao.service".raft.Unit = {
+          Requires = [ "openbao-raft-snapshot.service" ];
+          After = [ "openbao-raft-snapshot.service" ];
         };
       };
 

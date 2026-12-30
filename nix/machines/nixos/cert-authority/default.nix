@@ -67,13 +67,9 @@
       compression = "none";
     };
 
-    systemd-nix.dropIns."restic-backups-postgresql.service".pg = {
-      Unit = {
-        Requires = [ "postgresqlBackup-step-ca.service" ];
-        After = [ "postgresqlBackup-step-ca.service" ];
-      };
-      # th dump is postgres-only, let restic read it without being root
-      Service.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
+    systemd-nix.dropIns."restic-backups-postgresql.service".pg.Unit = {
+      Requires = [ "postgresqlBackup-step-ca.service" ];
+      After = [ "postgresqlBackup-step-ca.service" ];
     };
 
     services.openssh.openFirewall = true;

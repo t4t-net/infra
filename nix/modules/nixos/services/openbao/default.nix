@@ -18,6 +18,7 @@ in
         "secrets.t4t.net"
       ];
       reloadUnits = [
+        "openbao-aws-signing-helper.service"
         "openbao.service"
       ];
     };
@@ -61,20 +62,73 @@ in
       };
     };
 
+    # local IMDSv2-compatible credential server backed by certd's machine X.509 cert via
+    # AWS IAM Roles Anywhere, so openbao auto-unseals w/o static AWS keys on disk
+    systemd-nix.units."openbao-aws-signing-helper.service" = {
+      Unit = {
+        Description = "AWS IAM Roles Anywhere credential server for OpenBao KMS auto-unseal";
+        After = [
+          "network-online.target"
+          "certd.service"
+          certCfg.readyTarget
+        ];
+        Wants = [
+          "network-online.target"
+          "certd.service"
+        ];
+        ConditionPathExists = [
+          certCfg.certFile
+          certCfg.keyFile
+        ];
+      };
+      Service = {
+        ExecStart = lib.concatStringsSep " " [
+          "${lib.getExe pkgs.aws-signing-helper} serve"
+          "--certificate ${certCfg.certFile}"
+          "--private-key ${certCfg.keyFile}"
+          "--trust-anchor-arn arn:aws:rolesanywhere:us-west-2:950051656333:trust-anchor/3b2c1301-443d-4b95-810e-2ac4a09fc3b2"
+          "--profile-arn arn:aws:rolesanywhere:us-west-2:950051656333:profile/f204394b-11b7-4b48-a584-73c11a7cfc17"
+          "--role-arn arn:aws:iam::950051656333:role/system/openbao-instance"
+          "--port 9911"
+          "--hop-limit 1"
+        ];
+        User = "openbao";
+        Group = "openbao";
+        Restart = "always";
+        RestartSec = "5s";
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        NoNewPrivileges = true;
+        CapabilityBoundingSet = [ ];
+        LockPersonality = true;
+        SystemCallArchitectures = "native";
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+        ];
+      };
+      Install.WantedBy = [ certCfg.readyTarget ];
+    };
+
     systemd.services.openbao = {
       wantedBy = lib.mkForce [ certCfg.readyTarget ];
       after = [
         "certd.service"
         certCfg.readyTarget
+        "openbao-aws-signing-helper.service"
       ];
       wants = [ "certd.service" ];
+      requires = [ "openbao-aws-signing-helper.service" ];
+      environment = {
+        AWS_EC2_METADATA_SERVICE_ENDPOINT = "http://127.0.0.1:9911";
+      };
       unitConfig.ConditionPathExists = [
         certCfg.certFile
         certCfg.keyFile
       ];
       serviceConfig = {
-        # purely local on th droplet (AWS KMS creds 4 auto-unseal), never committed 2 git
-        EnvironmentFile = "/etc/openbao/environment";
         # PrivateUsers=true in upstream breaks CAP_NET_BIND_SERVICE on host netns :443
         PrivateUsers = lib.mkForce false;
         AmbientCapabilities = lib.mkForce [

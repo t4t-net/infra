@@ -257,6 +257,7 @@ in
               After = [
                 "network-online.target"
                 "tailscaled.service"
+                "tailscaled-autoconnect.service"
                 "step-ca.service"
               ];
               Wants = [

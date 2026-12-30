@@ -27,6 +27,7 @@ from dataclasses import dataclass
 
 API = "https://api.github.com"
 SCP_GITHUB_RE = re.compile(r"^(?:[^@/\s]+@)?github\.com:([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
+SLUG_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
 @dataclass(frozen=True)
@@ -68,23 +69,29 @@ def parse_repo(raw):
         path = u.path
     else:
         s = s.lstrip("/")
-        if s.lower().startswith("github.com/"):
-            path = s[len("github.com/") :]
-        elif "/" in s and ":" not in s.split("/", 1)[0]:
-            first = s.split("/", 1)[0]
-            # reject host-qualified strings 4 non-github hosts like gitlab.com/foo/bar
-            if "." in first:
-                return None
-            path = s
-        else:
+        if "/" not in s or ":" in s.split("/", 1)[0]:
             return None
+        if "." in s.split("/", 1)[0]:
+            u = urllib.parse.urlparse(f"https://{s}")
+            if (u.hostname or "").lower() != "github.com":
+                return None
+            path = u.path
+        else:
+            path = s
     parts = [p for p in path.strip("/").split("/") if p]
     if len(parts) < 2:
         return None
     owner, name = parts[0], parts[1]
     if name.endswith(".git"):
         name = name[:-4]
-    if not owner or not name:
+    if (
+        not owner
+        or not name
+        or owner in (".", "..")
+        or name in (".", "..")
+        or not SLUG_RE.match(owner)
+        or not SLUG_RE.match(name)
+    ):
         return None
     return f"{owner}/{name}"
 

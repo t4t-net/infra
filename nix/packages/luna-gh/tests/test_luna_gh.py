@@ -138,6 +138,9 @@ class RepoParsingTest(unittest.TestCase):
             "https://gitlab.com/foo/bar.git",
             "git@gitlab.com:foo/bar.git",
             "git@github-personal:rv32ima/dotfiles.git",
+            "evilgithub.com/foo/bar",
+            "github.com.evil.com/foo/bar",
+            "../evil",
         ):
             with self.subTest(raw=raw):
                 self.assertIsNone(luna_gh.parse_repo(raw))

@@ -78,15 +78,33 @@ let
     // (lib.optionalAttrs (exitNode != [ ]) { inherit exitNode; })
     // (lib.optionalAttrs (services != { }) { inherit services; });
 
+  microvmTags = lib.unique (
+    lib.concatMap (cfg: cfg.config.rv32ima.machine.tailscale.tags or [ ]) (
+      builtins.attrValues (lib.filterAttrs isFleetHost microvmConfigs)
+    )
+  );
+
   rawTagOwners = mergeListMaps (map (h: h.policy.tagOwners) perHost);
   # grant tag:acl-sync ownership of every NixOS-managed tag so th reconciler OAuth client
-  # can assign them via /device/{id}/tags; only autogroup:admin owns tag:acl-sync itself
+  # can assign them via /device/{id}/tags; only autogroup:admin owns tag:acl-sync itself.
+  # similarly grant tag:microvm-host ownership ONLY over tags actually declared on microVMs
+  # so host-side OAuth clients can mint single-use pre-tagged auth keys with least privilege.
   tagOwners =
     (lib.mapAttrs (
-      tag: owners: lib.unique (owners ++ lib.optional (tag != "tag:acl-sync") "tag:acl-sync")
+      tag: owners:
+      lib.unique (
+        owners
+        ++ lib.optional (tag != "tag:acl-sync" && tag != "tag:microvm-host") "tag:acl-sync"
+        ++ lib.optional (
+          builtins.elem tag microvmTags && tag != "tag:acl-sync" && tag != "tag:microvm-host"
+        ) "tag:microvm-host"
+      )
     ) rawTagOwners)
     // {
       "tag:acl-sync" = lib.unique ((rawTagOwners."tag:acl-sync" or [ ]) ++ [ "autogroup:admin" ]);
+    }
+    // lib.optionalAttrs (microvmTags != [ ]) {
+      "tag:microvm-host" = lib.unique ((rawTagOwners."tag:microvm-host" or [ ]) ++ [ "autogroup:admin" ]);
     };
   hosts = lib.foldl' (acc: h: acc // h.policy.hosts) { } perHost;
   grants = lib.concatMap (h: h.policy.grants) perHost;

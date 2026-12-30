@@ -22,6 +22,10 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   cargoHash = "sha256-zRaPb8Phr/OI7/p5ZLFbuSJfDuclT15YTSxKniaraS4=";
 
+  patches = [
+    ./rex-inbox-antigravity.patch
+  ];
+
   nativeBuildInputs = [
     pkg-config
   ];

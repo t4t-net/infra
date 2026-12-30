@@ -111,13 +111,8 @@
       policy = {
         tagOwners."tag:llm" = [ "autogroup:admin" ];
         hosts."experimental-skin" = "100.123.106.62";
-        # th llama box reads whatever iris sends it, so it only gets hydra + zoomies 4 deploys
+        # th llama box reads whatever iris sends it, so it only gets zoomies 4 deploys
         grants = [
-          {
-            src = [ "tag:llm" ];
-            dst = [ "tag:hydra" ];
-            ip = [ "tcp:443" ];
-          }
           {
             src = [ "tag:llm" ];
             dst = [ "tag:zoomies" ];
@@ -127,7 +122,7 @@
         tests = [
           {
             src = "tag:llm";
-            accept = [ "tag:hydra:443" ];
+            accept = [ "tag:zoomies:443" ];
             deny = [
               "100.94.133.98:22" # peer2peer
               "100.115.168.56:22" # psychoboost

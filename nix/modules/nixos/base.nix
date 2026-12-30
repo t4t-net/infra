@@ -36,10 +36,10 @@
       ShutdownWatchdogSec = "15m";
     };
 
-    services.journald.extraConfig = ''
-      SystemMaxUse=2G
-      MaxRetentionSec=3month
-    '';
+    services.journald.settings.Journal = {
+      SystemMaxUse = "2G";
+      MaxRetentionSec = "3month";
+    };
 
     services.openssh.extraConfig = ''
       TrustedUserCAKeys ${../../../certificates/ssh-user-ca.pub}

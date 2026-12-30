@@ -33,17 +33,11 @@
       policy = {
         tagOwners = {
           "tag:auto-deploy" = [ "autogroup:admin" ];
-          "tag:hydra" = [ "autogroup:admin" ];
           "tag:infra" = [ "autogroup:admin" ];
           "tag:nix-builder" = [ "autogroup:admin" ];
           "tag:zoomies" = [ "autogroup:admin" ];
         };
         grants = [
-          {
-            src = [ "tag:infra" ];
-            dst = [ "tag:hydra" ];
-            ip = [ "tcp:443" ];
-          }
           {
             src = [ "tag:infra" ];
             dst = [ "tag:zoomies" ];
@@ -52,13 +46,20 @@
         ];
       };
     };
-    # runs next 2 hydra til th fleet moves over, both publish th same signed paths 2 th same bucket
+
     rv32ima.services = {
-      hydra.enable = true;
       zoomies.enable = true;
       rex.enable = true;
       foreverAh.enable = true;
     };
+
+    # builds (local and remote over ssh) all run under nix-daemon.service; throttle before oom
+    systemd.services.nix-daemon.serviceConfig.MemoryHigh = "48G";
+
+    # reset builder key ownership to root now that hydra-queue-runner is gone
+    systemd.tmpfiles.rules = [
+      "z /persist/etc/nix/builder_ed25519 0400 root root"
+    ];
 
     nix.buildMachines = [
       (self.lib.machineAsBuilder "peer2peer")

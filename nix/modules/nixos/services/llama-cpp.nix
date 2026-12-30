@@ -74,42 +74,30 @@ in
     services.llama-cpp = {
       enable = true;
       package = pkgs.unstable.llama-cpp-vulkan;
-      # nothing but tailscale0 gets thru th firewall on this box
-      host = "0.0.0.0";
-      port = 8080;
-      model = "${modelDir}/${quant}/Qwen3.8-Flash-Next-${quant}-00001-of-00004.gguf";
-      extraFlags = [
-        "--api-key-file"
-        "/run/credentials/llama-cpp.service/api-key"
-        "--alias"
-        "qwen3.8-flash-next"
-        "--gpu-layers"
-        "999"
+      settings = {
+        # nothing but tailscale0 gets thru th firewall on this box
+        host = "0.0.0.0";
+        port = 8080;
+        model = "${modelDir}/${quant}/Qwen3.8-Flash-Next-${quant}-00001-of-00004.gguf";
+        api-key-file = "/run/credentials/llama-cpp.service/api-key";
+        alias = "qwen3.8-flash-next";
+        gpu-layers = 999;
         # auto-fit is reported 2 crash on strix halo w models this big
-        "--fit"
-        "off"
+        fit = "off";
         # auto load mode keeps th ~28GiB n-gram table in ram. reading it off th ssd on demand needs
         # mmap, nd frees th memory th kv cache needs 2 reach th model's native context
-        "--load-mode"
-        "mmap"
-        "--lazy-mode"
-        "on"
-        "--ctx-size"
-        "262144"
-        "--parallel"
-        "1"
-        "--temp"
-        "1.0"
-        "--top-p"
-        "0.95"
-        "--top-k"
-        "20"
-        "--min-p"
-        "0.0"
-        "--chat-template-kwargs"
-        # higher efforts spend so long thinking at 23 tok/s that replies come back empty
-        ''{"reasoning_effort":"low"}''
-      ];
+        load-mode = "mmap";
+        lazy-mode = "on";
+        ctx-size = 262144;
+        parallel = 1;
+        temp = 1.0;
+        top-p = 0.95;
+        top-k = 20;
+        min-p = 0.0;
+        # higher efforts spend so long thinking at 23 tok/s that replies come back empty;
+        # single-quoted because 26.11's llama-cpp module joins settings into ExecStart without systemd escaping
+        chat-template-kwargs = "'{\"reasoning_effort\":\"low\"}'";
+      };
     };
   };
 }

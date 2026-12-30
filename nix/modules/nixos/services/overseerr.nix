@@ -17,9 +17,14 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    services.overseerr.enable = true;
+    services.seerr = {
+      enable = true;
+      # Keep Overseerr's existing state dir across the Overseerr -> Seerr migration in 26.11
+      configDir = "/var/lib/overseerr";
+    };
+    systemd.services.seerr.serviceConfig.StateDirectory = lib.mkForce "overseerr";
     rv32ima.machine.tailscale.services.${cfg.tailscaleService} = {
-      targetUnit = "overseerr.service";
+      targetUnit = "seerr.service";
       port = 5055;
     };
   };

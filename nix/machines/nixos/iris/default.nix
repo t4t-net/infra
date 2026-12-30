@@ -24,16 +24,11 @@
       tags = [ "tag:iris" ];
       policy = {
         tagOwners."tag:iris" = [ "autogroup:admin" ];
-        # iris reads untrusted discord input, so she gets llm inference, bao, hydra nd zoomies nd nothing else
+        # iris reads untrusted discord input, so she gets llm inference, bao, nd zoomies nd nothing else
         grants = [
           {
             src = [ "tag:iris" ];
             dst = [ "tag:llm" ];
-            ip = [ "tcp:443" ];
-          }
-          {
-            src = [ "tag:iris" ];
-            dst = [ "tag:hydra" ];
             ip = [ "tcp:443" ];
           }
           {
@@ -47,7 +42,7 @@
             src = "tag:iris";
             accept = [
               "tag:llm:443"
-              "tag:hydra:443"
+              "tag:zoomies:443"
             ];
             deny = [
               "experimental-skin:22"

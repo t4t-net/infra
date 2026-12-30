@@ -7,8 +7,13 @@
 }:
 let
   cfg = config.rv32ima.secrets;
-  fqdn = "${config.networking.hostName}.${config.networking.domain}";
-  certDir = "/var/lib/acme/${fqdn}";
+  certCfg =
+    if options ? rv32ima && options.rv32ima ? machine && options.rv32ima.machine ? certificate then
+      config.rv32ima.machine.certificate
+    else
+      null;
+  certFile = if certCfg != null then certCfg.certFile else "/var/lib/certd/fullchain.pem";
+  keyFile = if certCfg != null then certCfg.keyFile else "/var/lib/certd/key.pem";
   secretsDir = "${cfg.stateDir}/secrets";
 
   mkPostRender =
@@ -50,8 +55,8 @@ let
         ca_cert = "${cfg.caCert}";
       }
       // lib.optionalAttrs (cfg.authMethod == "cert") {
-        client_cert = "${certDir}/fullchain.pem";
-        client_key = "${certDir}/key.pem";
+        client_cert = certFile;
+        client_key = keyFile;
       };
 
     auto_auth = {
@@ -63,8 +68,8 @@ let
               mount_path = "auth/cert";
               config = {
                 name = cfg.certRole;
-                client_cert = "${certDir}/fullchain.pem";
-                client_key = "${certDir}/key.pem";
+                client_cert = certFile;
+                client_key = keyFile;
                 ca_cert = "${cfg.caCert}";
                 reload = true;
               };
@@ -125,7 +130,7 @@ in
         "approle"
       ];
       default = "cert";
-      description = "OpenBao auto_auth method (cert uses machine-certificate ACME cert; approle uses local role/secret id files)";
+      description = "OpenBao auto_auth method (cert uses certd machine certificate; approle uses local role/secret id files)";
     };
 
     certRole = lib.mkOption {
@@ -235,6 +240,13 @@ in
           };
       })
       {
+        assertions = [
+          {
+            assertion = cfg.authMethod != "cert" || (certCfg != null && certCfg.enable);
+            message = "rv32ima.secrets with authMethod = \"cert\" requires nixos/machine-certificate";
+          }
+        ];
+
         systemd.tmpfiles.rules = [
           "d ${cfg.stateDir} 0711 root root -"
           "d ${secretsDir} 0711 root root -"
@@ -247,11 +259,12 @@ in
             "network-online.target"
             "tailscaled.service"
           ]
-          ++ lib.optional (cfg.authMethod == "cert") "acme-${fqdn}.service";
+          ++ lib.optional (cfg.authMethod == "cert") "certd.service";
           wants = [
             "network-online.target"
             "tailscaled.service"
-          ];
+          ]
+          ++ lib.optional (cfg.authMethod == "cert") "certd.service";
           path = [
             pkgs.bash
             pkgs.coreutils

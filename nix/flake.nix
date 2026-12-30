@@ -363,7 +363,7 @@
             };
 
             packages = {
-              inherit (pkgs.rv32ima) tailscale-acl-sync;
+              inherit (pkgs.rv32ima) certd tailscale-acl-sync;
               tailscale-desired-json = (pkgs.formats.json { }).generate "tailscale-desired.json" self.lib.tailscaleDesired;
             }
             // pkgs.lib.optionalAttrs (system == "aarch64-darwin") {

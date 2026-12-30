@@ -5,18 +5,17 @@
   ...
 }:
 let
-  fqdn = "${config.networking.hostName}.${config.networking.domain}";
-  certDir = "/var/lib/acme/${fqdn}";
+  certCfg = config.rv32ima.machine.certificate;
   rootCA = ../../../../../certificates/root-ca.crt;
 in
 {
   config = {
-    # piggyback on machine-certificate's ACME cert so we don't race on :80
-    security.acme.certs.${fqdn} = {
+    # piggyback on certd's machine cert so we don't race on :80
+    rv32ima.machine.certificate = {
       extraDomainNames = [
         "secrets.t4t.net"
       ];
-      reloadServices = [
+      reloadUnits = [
         "openbao.service"
       ];
     };
@@ -31,8 +30,8 @@ in
           type = "tcp";
           address = "0.0.0.0:443";
           cluster_address = "0.0.0.0:8201";
-          tls_cert_file = "${certDir}/fullchain.pem";
-          tls_key_file = "${certDir}/key.pem";
+          tls_cert_file = certCfg.certFile;
+          tls_key_file = certCfg.keyFile;
           tls_client_ca_file = "${rootCA}";
         };
 
@@ -49,8 +48,8 @@ in
     };
 
     systemd.services.openbao = {
-      after = [ "acme-${fqdn}.service" ];
-      wants = [ "acme-${fqdn}.service" ];
+      after = [ "certd.service" ];
+      wants = [ "certd.service" ];
       serviceConfig = {
         # purely local on th droplet (AWS KMS creds 4 auto-unseal), never committed 2 git
         EnvironmentFile = "/etc/openbao/environment";
@@ -64,7 +63,7 @@ in
           "CAP_IPC_LOCK"
           "CAP_NET_BIND_SERVICE"
         ];
-        # static user so openbao can join th acme group nd read th machine cert
+        # static user so openbao can join th certd group nd read th machine cert
         DynamicUser = lib.mkForce false;
       };
     };
@@ -72,7 +71,7 @@ in
     users.users."openbao" = {
       home = "/var/lib/openbao";
       group = "openbao";
-      extraGroups = [ "acme" ];
+      extraGroups = [ certCfg.group ];
       isSystemUser = true;
     };
 

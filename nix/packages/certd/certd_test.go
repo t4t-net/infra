@@ -1,0 +1,571 @@
+package main
+
+import (
+	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"io"
+	"log/slog"
+	"math/big"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+)
+
+type testPKI struct {
+	rootCert  *x509.Certificate
+	rootKey   *ecdsa.PrivateKey
+	interCert *x509.Certificate
+	interKey  *ecdsa.PrivateKey
+	rootPool  *x509.CertPool
+
+	sshCAKey    ed25519.PrivateKey
+	sshCASigner ssh.Signer
+	sshCAPub    ssh.PublicKey
+}
+
+func newTestPKI(t *testing.T, now time.Time) *testPKI {
+	t.Helper()
+
+	rootKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "test-root-ca"},
+		NotBefore:             now.Add(-24 * time.Hour),
+		NotAfter:              now.Add(10 * 365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	rootDER, err := x509.CreateCertificate(rand.Reader, rootTmpl, rootTmpl, &rootKey.PublicKey, rootKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootCert, err := x509.ParseCertificate(rootDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	interKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	interTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(2),
+		Subject:               pkix.Name{CommonName: "test-intermediate-ca"},
+		NotBefore:             now.Add(-24 * time.Hour),
+		NotAfter:              now.Add(5 * 365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	interDER, err := x509.CreateCertificate(rand.Reader, interTmpl, rootCert, &interKey.PublicKey, rootKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	interCert, err := x509.ParseCertificate(interDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pool := x509.NewCertPool()
+	pool.AddCert(rootCert)
+
+	_, sshCAKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshCASigner, err := ssh.NewSignerFromKey(sshCAKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return &testPKI{
+		rootCert:    rootCert,
+		rootKey:     rootKey,
+		interCert:   interCert,
+		interKey:    interKey,
+		rootPool:    pool,
+		sshCAKey:    sshCAKey,
+		sshCASigner: sshCASigner,
+		sshCAPub:    sshCASigner.PublicKey(),
+	}
+}
+
+func (p *testPKI) issueLeaf(t *testing.T, cn string, sans []string, notBefore, notAfter time.Time) ([]*x509.Certificate, *ecdsa.PrivateKey) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()),
+		Subject:      pkix.Name{CommonName: cn},
+		DNSNames:     sans,
+		NotBefore:    notBefore,
+		NotAfter:     notAfter,
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, p.interCert, &key.PublicKey, p.interKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []*x509.Certificate{leaf, p.interCert}, key
+}
+
+func (p *testPKI) signSSHCert(t *testing.T, pub ssh.PublicKey, keyID string, principals []string, validAfter, validBefore time.Time) *ssh.Certificate {
+	t.Helper()
+	cert := &ssh.Certificate{
+		Key:             pub,
+		Serial:          uint64(time.Now().UnixNano()),
+		CertType:        ssh.HostCert,
+		KeyId:           keyID,
+		ValidPrincipals: principals,
+		ValidAfter:      uint64(validAfter.Unix()),
+		ValidBefore:     uint64(validBefore.Unix()),
+	}
+	if err := cert.SignCert(rand.Reader, p.sshCASigner); err != nil {
+		t.Fatal(err)
+	}
+	return cert
+}
+
+func writeTestHostSSHKey(t *testing.T, dir string) (keyPath, pubPath string, priv ed25519.PrivateKey, pub ssh.PublicKey) {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pemBlock, err := ssh.MarshalPrivateKey(priv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub = signer.PublicKey()
+
+	keyPath = filepath.Join(dir, "ssh_host_ed25519_key")
+	pubPath = keyPath + ".pub"
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(pemBlock), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pubPath, ssh.MarshalAuthorizedKey(pub), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return keyPath, pubPath, priv, pub
+}
+
+func quietLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func TestSignCompactJWS_ES256AndEdDSA(t *testing.T) {
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := signCompactJWS(ecKey, map[string]any{"x5c": []string{"Zm9v"}}, map[string]any{"sub": "host.t4t.net"})
+	if err != nil {
+		t.Fatalf("ES256 signCompactJWS: %v", err)
+	}
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 {
+		t.Fatalf("want 3 JWS parts, got %d", len(parts))
+	}
+	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hdr map[string]any
+	if err := json.Unmarshal(headerBytes, &hdr); err != nil {
+		t.Fatal(err)
+	}
+	if hdr["alg"] != "ES256" {
+		t.Fatalf("want alg=ES256, got %v", hdr["alg"])
+	}
+	sigBytes, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sigBytes) != 64 {
+		t.Fatalf("want 64-byte ES256 signature, got %d", len(sigBytes))
+	}
+	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	r := new(big.Int).SetBytes(sigBytes[:32])
+	s := new(big.Int).SetBytes(sigBytes[32:])
+	if !ecdsa.Verify(&ecKey.PublicKey, sum[:], r, s) {
+		t.Fatal("ES256 signature verification failed")
+	}
+
+	edPub, edPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edTok, err := signCompactJWS(edPriv, map[string]any{"sshpop": "YmFy"}, map[string]any{"sub": "host.t4t.net"})
+	if err != nil {
+		t.Fatalf("EdDSA signCompactJWS: %v", err)
+	}
+	edParts := strings.Split(edTok, ".")
+	edSig, err := base64.RawURLEncoding.DecodeString(edParts[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ed25519.Verify(edPub, []byte(edParts[0]+"."+edParts[1]), edSig) {
+		t.Fatal("EdDSA signature verification failed")
+	}
+}
+
+func TestX509Manager_LifecycleAndSANDrift(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	pki := newTestPKI(t, now)
+	stateDir := t.TempDir()
+
+	cfg := &X509Config{
+		DirectoryURL:    "https://ca.t4t.net/acme/acme/directory",
+		Domains:         []string{"secrets.sfo.t4t.net", "secrets.tail09d5b.ts.net"},
+		RenewBeforeFrac: 1.0 / 3.0,
+	}
+	curNow := now
+	mgr := NewX509Manager(cfg, stateDir, -1, pki.rootPool, nil, func() time.Time { return curNow }, quietLogger())
+
+	obtainCalls := 0
+	mgr.obtainOverride = func(ctx context.Context) ([]*x509.Certificate, crypto.Signer, error) {
+		obtainCalls++
+		chain, key := pki.issueLeaf(t, cfg.Domains[0], cfg.Domains, curNow.Add(-time.Minute), curNow.Add(90*24*time.Hour))
+		return chain, key, nil
+	}
+
+	// Initial bootstrap
+	st, changed, err := mgr.Reconcile(context.Background())
+	if err != nil || !changed || st == nil {
+		t.Fatalf("initial reconcile: st=%v changed=%v err=%v", st, changed, err)
+	}
+	if obtainCalls != 1 {
+		t.Fatalf("want 1 obtain call, got %d", obtainCalls)
+	}
+
+	// Immediate second reconcile is a no-op
+	_, changed, err = mgr.Reconcile(context.Background())
+	if err != nil || changed {
+		t.Fatalf("second reconcile should be no-op: changed=%v err=%v", changed, err)
+	}
+	if obtainCalls != 1 {
+		t.Fatalf("want still 1 obtain call, got %d", obtainCalls)
+	}
+
+	// Adding a SAN triggers immediate re-issuance even though cert isn't near expiry
+	cfg.Domains = append(cfg.Domains, "secrets.t4t.net")
+	_, changed, err = mgr.Reconcile(context.Background())
+	if err != nil || !changed {
+		t.Fatalf("SAN drift reconcile: changed=%v err=%v", changed, err)
+	}
+	if obtainCalls != 2 {
+		t.Fatalf("want 2 obtain calls after SAN drift, got %d", obtainCalls)
+	}
+
+	// Advancing clock into the final 1/3 triggers renewal
+	curNow = now.Add(65 * 24 * time.Hour)
+	_, changed, err = mgr.Reconcile(context.Background())
+	if err != nil || !changed {
+		t.Fatalf("renew window reconcile: changed=%v err=%v", changed, err)
+	}
+	if obtainCalls != 3 {
+		t.Fatalf("want 3 obtain calls after entering renew window, got %d", obtainCalls)
+	}
+}
+
+func TestX509Manager_SeedFromLegacyDir(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	pki := newTestPKI(t, now)
+	legacyDir := t.TempDir()
+	stateDir := t.TempDir()
+
+	domains := []string{"peer2peer.sea.t4t.net", "peer2peer.tail09d5b.ts.net"}
+	chain, key := pki.issueLeaf(t, domains[0], domains, now.Add(-time.Hour), now.Add(300*24*time.Hour))
+
+	// Write legacy cert + key into legacyDir
+	legacyMgr := NewX509Manager(&X509Config{Domains: domains, RenewBeforeFrac: 1.0 / 3.0}, legacyDir, -1, pki.rootPool, nil, func() time.Time { return now }, quietLogger())
+	if err := legacyMgr.writePair(chain, key); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &X509Config{
+		Domains:         domains,
+		RenewBeforeFrac: 1.0 / 3.0,
+		SeedFromDir:     legacyDir,
+	}
+	mgr := NewX509Manager(cfg, stateDir, -1, pki.rootPool, nil, func() time.Time { return now }, quietLogger())
+	seeded, err := mgr.SeedIfNeeded()
+	if err != nil || !seeded {
+		t.Fatalf("SeedIfNeeded: seeded=%v err=%v", seeded, err)
+	}
+
+	st, needsRenew, reason := mgr.CheckDisk()
+	if needsRenew || st == nil {
+		t.Fatalf("seeded cert should be valid without renewal: needsRenew=%v reason=%q", needsRenew, reason)
+	}
+}
+
+type fakeSSHCA struct {
+	mu           sync.Mutex
+	pki          *testPKI
+	now          func() time.Time
+	x5cDuration  time.Duration
+	popDuration  time.Duration
+	failPOP      bool
+	failX5C      bool
+	x5cCalls     int
+	popCalls     int
+	lastX5CPrins []string
+}
+
+func (f *fakeSSHCA) SignSSHWithX5C(_ context.Context, _ []*x509.Certificate, _ crypto.Signer, sshPub ssh.PublicKey, _, keyID string, principals []string) (*ssh.Certificate, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.x5cCalls++
+	f.lastX5CPrins = slices.Clone(principals)
+	if f.failX5C {
+		return nil, errors.New("simulated x5c error")
+	}
+	n := f.now()
+	return f.pki.signSSHCert(&testing.T{}, sshPub, keyID, principals, n.Add(-time.Minute), n.Add(f.x5cDuration)), nil
+}
+
+func (f *fakeSSHCA) RenewSSHWithPOP(_ context.Context, currentCert *ssh.Certificate, _ crypto.Signer, _ string) (*ssh.Certificate, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.popCalls++
+	if f.failPOP {
+		return nil, errors.New("simulated sshpop error")
+	}
+	n := f.now()
+	return f.pki.signSSHCert(&testing.T{}, currentCert.Key, currentCert.KeyId, currentCert.ValidPrincipals, n.Add(-time.Minute), n.Add(f.popDuration)), nil
+}
+
+func TestSSHManager_BootstrapRenewAndFallback(t *testing.T) {
+	curNow := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time { return curNow }
+	pki := newTestPKI(t, curNow)
+	dir := t.TempDir()
+
+	keyPath, pubPath, _, _ := writeTestHostSSHKey(t, dir)
+	caPubPath := filepath.Join(dir, "ssh-host-ca.pub")
+	if err := os.WriteFile(caPubPath, ssh.MarshalAuthorizedKey(pki.sshCAPub), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	principals := []string{"peer2peer.sea.t4t.net", "peer2peer", "peer2peer.tail09d5b.ts.net"}
+	leafChain, leafKey := pki.issueLeaf(t, "peer2peer.sea.t4t.net", []string{"peer2peer.sea.t4t.net", "peer2peer.tail09d5b.ts.net"}, curNow.Add(-time.Hour), curNow.Add(365*24*time.Hour))
+	x509State := &X509State{Chain: leafChain, Leaf: leafChain[0], PrivateKey: leafKey}
+
+	ca := &fakeSSHCA{
+		pki:         pki,
+		now:         nowFn,
+		x5cDuration: 8 * time.Hour,
+		popDuration: 30 * 24 * time.Hour,
+	}
+
+	cfg := &SSHConfig{
+		HostKeyPath:       keyPath,
+		HostPubKeyPath:    pubPath,
+		CertPath:          keyPath + "-cert.pub",
+		HostCAPubPath:     caPubPath,
+		KeyID:             "peer2peer.sea.t4t.net",
+		Principals:        principals,
+		X5CProvisioner:    "x5c",
+		SSHPOPProvisioner: "sshpop",
+		RenewBeforeFrac:   1.0 / 3.0,
+	}
+	mgr, err := NewSSHManager(cfg, ca, nowFn, quietLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Missing cert -> x5c (8h) + automatic sshpop upgrade (30d)
+	st, changed, err := mgr.Reconcile(context.Background(), x509State)
+	if err != nil || !changed {
+		t.Fatalf("bootstrap reconcile: changed=%v err=%v", changed, err)
+	}
+	if ca.x5cCalls != 1 || ca.popCalls != 1 {
+		t.Fatalf("want x5c=1 pop=1, got x5c=%d pop=%d", ca.x5cCalls, ca.popCalls)
+	}
+	if st.ValidBefore.Sub(curNow) < 29*24*time.Hour {
+		t.Fatalf("expected upgraded 30d cert, got validBefore=%s", st.ValidBefore)
+	}
+
+	// 2. Immediately valid -> no-op
+	_, changed, err = mgr.Reconcile(context.Background(), x509State)
+	if err != nil || changed {
+		t.Fatalf("expected no-op, got changed=%v err=%v", changed, err)
+	}
+
+	// 3. Advance into renew window (21d later) -> renews via sshpop ONLY
+	curNow = curNow.Add(21 * 24 * time.Hour)
+	_, changed, err = mgr.Reconcile(context.Background(), x509State)
+	if err != nil || !changed {
+		t.Fatalf("sshpop renew: changed=%v err=%v", changed, err)
+	}
+	if ca.x5cCalls != 1 || ca.popCalls != 2 {
+		t.Fatalf("want x5c=1 pop=2, got x5c=%d pop=%d", ca.x5cCalls, ca.popCalls)
+	}
+
+	// 4. Advance past expiry (40d later, offline box!) -> skips sshpop and re-bootstraps via x5c + pop upgrade
+	curNow = curNow.Add(40 * 24 * time.Hour)
+	_, changed, err = mgr.Reconcile(context.Background(), x509State)
+	if err != nil || !changed {
+		t.Fatalf("expired fallback reconcile: changed=%v err=%v", changed, err)
+	}
+	if ca.x5cCalls != 2 || ca.popCalls != 3 {
+		t.Fatalf("want x5c=2 pop=3 after expiry fallback, got x5c=%d pop=%d", ca.x5cCalls, ca.popCalls)
+	}
+
+	// 5. Enter renew window with sshpop broken -> falls back to x5c and keeps the valid 8h cert
+	curNow = curNow.Add(25 * 24 * time.Hour)
+	ca.failPOP = true
+	st, changed, err = mgr.Reconcile(context.Background(), x509State)
+	if err != nil || !changed || st == nil {
+		t.Fatalf("sshpop failure fallback: st=%v changed=%v err=%v", st, changed, err)
+	}
+	if ca.x5cCalls != 3 {
+		t.Fatalf("want x5c=3 after sshpop failure, got %d", ca.x5cCalls)
+	}
+}
+
+type fakeReloader struct {
+	mu    sync.Mutex
+	units []string
+}
+
+func (r *fakeReloader) Reload(_ context.Context, unit string) error {
+	r.mu.Lock()
+	r.units = append(r.units, unit)
+	r.mu.Unlock()
+	return nil
+}
+
+type fakeNotifier struct {
+	mu     sync.Mutex
+	states []string
+}
+
+func (n *fakeNotifier) Notify(state string) error {
+	n.mu.Lock()
+	n.states = append(n.states, state)
+	n.mu.Unlock()
+	return nil
+}
+
+func TestDaemon_ReconcileReloadsAndMetrics(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time { return now }
+	pki := newTestPKI(t, now)
+	dir := t.TempDir()
+	stateDir := filepath.Join(dir, "state")
+	metricsPath := filepath.Join(dir, "certd.prom")
+
+	keyPath, pubPath, _, _ := writeTestHostSSHKey(t, dir)
+	caPubPath := filepath.Join(dir, "ssh-host-ca.pub")
+	if err := os.WriteFile(caPubPath, ssh.MarshalAuthorizedKey(pki.sshCAPub), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &Config{
+		CAURL:       "https://ca.t4t.net",
+		StateDir:    stateDir,
+		MetricsPath: metricsPath,
+		CheckEvery:  Duration(15 * time.Minute),
+		X509: &X509Config{
+			Domains:         []string{"secrets.sfo.t4t.net", "secrets.tail09d5b.ts.net", "secrets.t4t.net"},
+			RenewBeforeFrac: 1.0 / 3.0,
+			ReloadUnits:     []string{"openbao.service"},
+		},
+		SSH: &SSHConfig{
+			HostKeyPath:       keyPath,
+			HostPubKeyPath:    pubPath,
+			CertPath:          keyPath + "-cert.pub",
+			HostCAPubPath:     caPubPath,
+			KeyID:             "secrets.sfo.t4t.net",
+			Principals:        []string{"secrets.sfo.t4t.net", "secrets", "secrets.tail09d5b.ts.net"},
+			X5CProvisioner:    "x5c",
+			SSHPOPProvisioner: "sshpop",
+			RenewBeforeFrac:   1.0 / 3.0,
+			ReloadUnits:       []string{"sshd.service"},
+		},
+	}
+
+	x509Mgr := NewX509Manager(cfg.X509, stateDir, -1, pki.rootPool, nil, nowFn, quietLogger())
+	x509Mgr.obtainOverride = func(ctx context.Context) ([]*x509.Certificate, crypto.Signer, error) {
+		chain, key := pki.issueLeaf(t, cfg.X509.Domains[0], cfg.X509.Domains, now.Add(-time.Minute), now.Add(365*24*time.Hour))
+		return chain, key, nil
+	}
+	sshCA := &fakeSSHCA{pki: pki, now: nowFn, x5cDuration: 8 * time.Hour, popDuration: 30 * 24 * time.Hour}
+	sshMgr, err := NewSSHManager(cfg.SSH, sshCA, nowFn, quietLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reloader := &fakeReloader{}
+	notifier := &fakeNotifier{}
+	d := NewDaemon(cfg, x509Mgr, sshMgr, reloader, notifier, nowFn, quietLogger())
+
+	res := d.ReconcileOnce(context.Background())
+	if res.Err != nil {
+		t.Fatalf("first reconcile err: %v", res.Err)
+	}
+	if !slices.Equal(reloader.units, []string{"openbao.service", "sshd.service"}) {
+		t.Fatalf("unexpected reloads: %v", reloader.units)
+	}
+
+	// Second reconcile should not reload anything
+	reloader.units = nil
+	res = d.ReconcileOnce(context.Background())
+	if res.Err != nil {
+		t.Fatalf("second reconcile err: %v", res.Err)
+	}
+	if len(reloader.units) != 0 {
+		t.Fatalf("expected no reloads on no-op reconcile, got %v", reloader.units)
+	}
+
+	rawMetrics, err := os.ReadFile(metricsPath)
+	if err != nil {
+		t.Fatalf("read metrics: %v", err)
+	}
+	m := string(rawMetrics)
+	for _, want := range []string{
+		"certd_last_reconcile_success 1",
+		"certd_renewals_total{kind=\"x509\"} 1",
+		"certd_renewals_total{kind=\"ssh\"} 1",
+		"certd_x509_not_after_timestamp_seconds ",
+		"certd_ssh_valid_before_timestamp_seconds ",
+	} {
+		if !strings.Contains(m, want) {
+			t.Errorf("metrics output missing %q:\n%s", want, m)
+		}
+	}
+}

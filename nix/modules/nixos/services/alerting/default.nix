@@ -101,6 +101,16 @@ in
             target_matchers = [ ''alertname="TlsCertExpiringSoon"'' ];
             equal = [ "instance" ];
           }
+          {
+            source_matchers = [ ''alertname="MachineX509CertExpiringCritical"'' ];
+            target_matchers = [ ''alertname="MachineX509CertExpiringSoon"'' ];
+            equal = [ "tailscale_hostname" ];
+          }
+          {
+            source_matchers = [ ''alertname="MachineSSHCertExpiringCritical"'' ];
+            target_matchers = [ ''alertname="MachineSSHCertExpiringSoon"'' ];
+            equal = [ "tailscale_hostname" ];
+          }
         ];
         receivers = [
           {

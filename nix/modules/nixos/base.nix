@@ -112,10 +112,17 @@
       "Comodo AAA Services root"
     ];
 
-    # Enable node-exporter by default for Prometheus monitoring.
+    # Enable node-exporter by default for Prometheus monitoring (with textfile collector
+    # for hydra-deploy and certd metrics).
+    systemd.tmpfiles.rules = [
+      "d /var/lib/prometheus-node-exporter-text-files 0755 root root -"
+    ];
     services.prometheus.exporters.node = {
       enable = true;
       enabledCollectors = [ "systemd" ];
+      extraFlags = [
+        "--collector.textfile.directory=/var/lib/prometheus-node-exporter-text-files"
+      ];
     };
 
     # a switch reloads root's user units, nd w/o linger root's user manager only exists while a

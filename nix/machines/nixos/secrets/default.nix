@@ -5,8 +5,7 @@
   ...
 }:
 let
-  fqdn = "${config.networking.hostName}.${config.networking.domain}";
-  certDir = "/var/lib/acme/${fqdn}";
+  certCfg = config.rv32ima.machine.certificate;
   rootCA = ../../../../certificates/root-ca.crt;
   snapshotDir = "/var/backup/openbao";
 in
@@ -114,7 +113,7 @@ in
       description = "Snapshot OpenBao Raft storage for restic backup";
       after = [
         "openbao.service"
-        "acme-${fqdn}.service"
+        "certd.service"
       ];
       requires = [ "openbao.service" ];
       environment = {
@@ -130,8 +129,8 @@ in
           set -euo pipefail
           export BAO_TOKEN="$(${pkgs.openbao}/bin/bao login \
             -method=cert \
-            -client-cert=${certDir}/fullchain.pem \
-            -client-key=${certDir}/key.pem \
+            -client-cert=${certCfg.certFile} \
+            -client-key=${certCfg.keyFile} \
             -token-only \
             name=${config.networking.hostName})"
           ${pkgs.openbao}/bin/bao operator raft snapshot save ${snapshotDir}/raft.snap.tmp

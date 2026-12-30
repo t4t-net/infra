@@ -1,6 +1,7 @@
 {
   self,
   pkgs,
+  config,
   ...
 }:
 {
@@ -45,6 +46,11 @@
     };
     # the 500M esp holds a kernel + initrd per generation, so cap what grub keeps
     boot.loader.grub.configurationLimit = 5;
+    boot.loader.grub.extraConfig = ''
+      serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1
+      terminal_input console serial
+      terminal_output console serial
+    '';
 
     boot.initrd.availableKernelModules = [
       "ahci"
@@ -66,7 +72,11 @@
       "net.ifnames=0"
       "biosdevname=0"
     ];
-    boot.kernelPackages = pkgs.linuxPackagesFor pkgs.rv32ima.mlx-kernel;
+    boot.extraModulePackages = [
+      (pkgs.rv32ima.mlx-modules.override {
+        inherit (config.boot.kernelPackages) kernel kernelModuleMakeFlags;
+      })
+    ];
     boot.blacklistedKernelModules = [
       "i2c_mux_reg"
     ];

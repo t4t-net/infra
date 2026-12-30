@@ -2,6 +2,8 @@
   inputs,
   lib,
   self,
+  pkgs,
+  config,
   ...
 }:
 {
@@ -36,19 +38,10 @@
       "net.ifnames=0"
       "biosdevname=0"
     ];
-    boot.kernelPatches = [
-      {
-        name = "mlx-stuff";
-        patch = null;
-        extraConfig = ''
-          MELLANOX_PLATFORM y
-          MLXREG_HOTPLUG m
-          MLXREG_IO m
-          MLXREG_LC m
-          NVSW_SN2201 m
-          SENSORS_MLXREG_FAN m
-        '';
-      }
+    boot.extraModulePackages = [
+      (pkgs.rv32ima.mlx-modules.override {
+        inherit (config.boot.kernelPackages) kernel kernelModuleMakeFlags;
+      })
     ];
     boot.blacklistedKernelModules = [
       "i2c_mux_reg"

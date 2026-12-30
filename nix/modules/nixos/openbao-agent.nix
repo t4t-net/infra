@@ -271,7 +271,14 @@ in
           wants = [
             "network-online.target"
             "tailscaled.service"
-          ];
+          ]
+          ++ lib.optional (cfg.authMethod == "cert") "certd.service";
+          unitConfig = lib.mkIf (cfg.authMethod == "cert") {
+            ConditionPathExists = [
+              certFile
+              keyFile
+            ];
+          };
           path = [
             pkgs.bash
             pkgs.coreutils

@@ -62,6 +62,8 @@ func signCompactJWS(signer crypto.Signer, extraHeaders map[string]any, payload a
 		sig = encodeECDSAJWS(r, s, ecSize)
 	case ed25519.PrivateKey:
 		sig = ed25519.Sign(k, []byte(signingInput))
+	case *ed25519.PrivateKey:
+		sig = ed25519.Sign(*k, []byte(signingInput))
 	case *rsa.PrivateKey:
 		h := hashAlg.New()
 		h.Write([]byte(signingInput))
@@ -80,6 +82,9 @@ func signCompactJWS(signer crypto.Signer, extraHeaders map[string]any, payload a
 func jwsAlgorithmFor(signer crypto.Signer) (alg string, hashAlg crypto.Hash, ecSize int, err error) {
 	switch k := signer.(type) {
 	case *ecdsa.PrivateKey:
+		if k == nil || k.Curve == nil {
+			return "", 0, 0, fmt.Errorf("ECDSA private key or curve is nil")
+		}
 		switch k.Curve {
 		case elliptic.P256():
 			return "ES256", crypto.SHA256, 32, nil
@@ -91,8 +96,19 @@ func jwsAlgorithmFor(signer crypto.Signer) (alg string, hashAlg crypto.Hash, ecS
 			return "", 0, 0, fmt.Errorf("unsupported ECDSA curve %s", k.Curve.Params().Name)
 		}
 	case ed25519.PrivateKey:
+		if len(k) != ed25519.PrivateKeySize {
+			return "", 0, 0, fmt.Errorf("invalid Ed25519 private key length %d", len(k))
+		}
+		return "EdDSA", 0, 0, nil
+	case *ed25519.PrivateKey:
+		if k == nil || len(*k) != ed25519.PrivateKeySize {
+			return "", 0, 0, fmt.Errorf("invalid *Ed25519 private key")
+		}
 		return "EdDSA", 0, 0, nil
 	case *rsa.PrivateKey:
+		if k == nil {
+			return "", 0, 0, fmt.Errorf("RSA private key is nil")
+		}
 		return "RS256", crypto.SHA256, 0, nil
 	default:
 		return "", 0, 0, fmt.Errorf("unsupported signer type %T", signer)

@@ -145,7 +145,7 @@ in
 
     http01ListenAddr = lib.mkOption {
       type = lib.types.str;
-      default = if config.services.nginx.enable then ":1360" else ":80";
+      default = if config.services.nginx.enable then "127.0.0.1:1360" else ":80";
       description = "Address for certd's ephemeral HTTP-01 challenge server.";
     };
 
@@ -220,8 +220,20 @@ in
 
         # Proxy the ACME HTTP-01 challenge through nginx when it owns port 80.
         services.nginx.virtualHosts.${fqdn} = lib.mkIf config.services.nginx.enable {
+          serverAliases = [
+            tailnetFqdn
+          ]
+          ++ cfg.extraDomainNames;
           locations."/.well-known/acme-challenge/" = {
-            proxyPass = "http://127.0.0.1:1360";
+            proxyPass =
+              let
+                target =
+                  if lib.hasPrefix ":" cfg.http01ListenAddr then
+                    "127.0.0.1${cfg.http01ListenAddr}"
+                  else
+                    cfg.http01ListenAddr;
+              in
+              "http://${target}";
             extraConfig = "proxy_set_header Host $host;";
           };
         };

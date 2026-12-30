@@ -49,15 +49,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{
+		RootCAs:    rootPool,
+		MinVersion: tls.VersionTLS12,
+	}
 	httpClient := &http.Client{
-		Timeout: cfg.HTTPTimeout.Std(),
-		Transport: &http.Transport{
-			Proxy: http.ProxyFromEnvironment,
-			TLSClientConfig: &tls.Config{
-				RootCAs:    rootPool,
-				MinVersion: tls.VersionTLS12,
-			},
-		},
+		Timeout:   cfg.HTTPTimeout.Std(),
+		Transport: transport,
 	}
 
 	var x509Mgr *X509Manager
@@ -101,6 +100,7 @@ func main() {
 
 	sighup := make(chan os.Signal, 1)
 	signal.Notify(sighup, syscall.SIGHUP)
+	defer signal.Stop(sighup)
 	reloadCh := make(chan struct{}, 1)
 	go func() {
 		for {

@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -91,10 +93,47 @@ func LoadConfig(path string) (*Config, error) {
 	return &cfg, nil
 }
 
+func validateHTTPSURL(raw, field string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("%s %q: %w", field, raw, err)
+	}
+	if u.Scheme != "https" || u.Hostname() == "" {
+		return fmt.Errorf("%s %q must be an https:// URL with a host", field, raw)
+	}
+	return nil
+}
+
+func dedupPreservingOrder(in []string, lower bool, field string) ([]string, error) {
+	out := make([]string, 0, len(in))
+	seen := make(map[string]struct{}, len(in))
+	for i, s := range in {
+		s = strings.TrimSpace(s)
+		if lower {
+			s = strings.ToLower(s)
+		}
+		if s == "" {
+			return nil, fmt.Errorf("%s[%d] is empty", field, i)
+		}
+		if _, dup := seen[s]; dup {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s must contain at least one entry", field)
+	}
+	return out, nil
+}
+
 func (c *Config) ApplyDefaultsAndValidate() error {
 	c.CAURL = strings.TrimRight(strings.TrimSpace(c.CAURL), "/")
 	if c.CAURL == "" {
 		return fmt.Errorf("ca_url is required")
+	}
+	if err := validateHTTPSURL(c.CAURL, "ca_url"); err != nil {
+		return err
 	}
 	if c.RootCAPath == "" {
 		return fmt.Errorf("root_ca_path is required")
@@ -113,22 +152,22 @@ func (c *Config) ApplyDefaultsAndValidate() error {
 		if c.X509.DirectoryURL == "" {
 			c.X509.DirectoryURL = c.CAURL + "/acme/acme/directory"
 		}
-		if len(c.X509.Domains) == 0 {
-			return fmt.Errorf("x509.domains must contain at least one domain")
+		if err := validateHTTPSURL(c.X509.DirectoryURL, "x509.directory_url"); err != nil {
+			return err
 		}
-		for i, d := range c.X509.Domains {
-			d = strings.ToLower(strings.TrimSpace(d))
-			if d == "" {
-				return fmt.Errorf("x509.domains[%d] is empty", i)
-			}
-			c.X509.Domains[i] = d
+		domains, err := dedupPreservingOrder(c.X509.Domains, true, "x509.domains")
+		if err != nil {
+			return err
 		}
+		c.X509.Domains = domains
 		if c.X509.HTTP01ListenAddr == "" {
 			c.X509.HTTP01ListenAddr = ":80"
 		}
-		if c.X509.RenewBeforeFrac <= 0 || c.X509.RenewBeforeFrac >= 1 {
+		// !(frac > 0 && frac < 1) also catches NaN.
+		if !(c.X509.RenewBeforeFrac > 0 && c.X509.RenewBeforeFrac < 1) {
 			c.X509.RenewBeforeFrac = 1.0 / 3.0
 		}
+		c.X509.ReloadUnits = slices.Compact(c.X509.ReloadUnits)
 	}
 
 	if c.SSH != nil {
@@ -144,21 +183,25 @@ func (c *Config) ApplyDefaultsAndValidate() error {
 		if c.SSH.HostCAPubPath == "" {
 			return fmt.Errorf("ssh.host_ca_pub_path is required")
 		}
+		c.SSH.KeyID = strings.TrimSpace(c.SSH.KeyID)
 		if c.SSH.KeyID == "" {
 			return fmt.Errorf("ssh.key_id is required")
 		}
-		if len(c.SSH.Principals) == 0 {
-			return fmt.Errorf("ssh.principals must contain at least one principal")
+		principals, err := dedupPreservingOrder(c.SSH.Principals, false, "ssh.principals")
+		if err != nil {
+			return err
 		}
+		c.SSH.Principals = principals
 		if c.SSH.X5CProvisioner == "" {
 			c.SSH.X5CProvisioner = "x5c"
 		}
 		if c.SSH.SSHPOPProvisioner == "" {
 			c.SSH.SSHPOPProvisioner = "sshpop"
 		}
-		if c.SSH.RenewBeforeFrac <= 0 || c.SSH.RenewBeforeFrac >= 1 {
+		if !(c.SSH.RenewBeforeFrac > 0 && c.SSH.RenewBeforeFrac < 1) {
 			c.SSH.RenewBeforeFrac = 1.0 / 3.0
 		}
+		c.SSH.ReloadUnits = slices.Compact(c.SSH.ReloadUnits)
 	}
 
 	if c.X509 == nil && c.SSH == nil {

@@ -7,7 +7,9 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
@@ -241,6 +243,58 @@ func TestSignCompactJWS_ES256AndEdDSA(t *testing.T) {
 	if !ed25519.Verify(edPub, []byte(edParts[0]+"."+edParts[1]), edSig) {
 		t.Fatal("EdDSA signature verification failed")
 	}
+
+	// Pointer *ed25519.PrivateKey (as returned by ssh.ParseRawPrivateKey) must also work.
+	ptrTok, err := signCompactJWS(&edPriv, map[string]any{"sshpop": "YmFy"}, map[string]any{"sub": "host.t4t.net"})
+	if err != nil {
+		t.Fatalf("*ed25519.PrivateKey signCompactJWS: %v", err)
+	}
+	ptrParts := strings.Split(ptrTok, ".")
+	ptrSig, err := base64.RawURLEncoding.DecodeString(ptrParts[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ed25519.Verify(edPub, []byte(ptrParts[0]+"."+ptrParts[1]), ptrSig) {
+		t.Fatal("*ed25519.PrivateKey signature verification failed")
+	}
+
+	// ES384
+	ec384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok384, err := signCompactJWS(ec384, nil, map[string]any{"sub": "p384"})
+	if err != nil {
+		t.Fatalf("ES384 signCompactJWS: %v", err)
+	}
+	p384 := strings.Split(tok384, ".")
+	sig384, err := base64.RawURLEncoding.DecodeString(p384[2])
+	if err != nil || len(sig384) != 96 {
+		t.Fatalf("ES384 sig len=%d err=%v", len(sig384), err)
+	}
+	sum384 := sha512.Sum384([]byte(p384[0] + "." + p384[1]))
+	if !ecdsa.Verify(&ec384.PublicKey, sum384[:], new(big.Int).SetBytes(sig384[:48]), new(big.Int).SetBytes(sig384[48:])) {
+		t.Fatal("ES384 verification failed")
+	}
+
+	// RS256
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokRSA, err := signCompactJWS(rsaKey, nil, map[string]any{"sub": "rsa"})
+	if err != nil {
+		t.Fatalf("RS256 signCompactJWS: %v", err)
+	}
+	pRSA := strings.Split(tokRSA, ".")
+	sigRSA, err := base64.RawURLEncoding.DecodeString(pRSA[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	sumRSA := sha256.Sum256([]byte(pRSA[0] + "." + pRSA[1]))
+	if err := rsa.VerifyPKCS1v15(&rsaKey.PublicKey, crypto.SHA256, sumRSA[:], sigRSA); err != nil {
+		t.Fatalf("RS256 verification failed: %v", err)
+	}
 }
 
 func TestX509Manager_LifecycleAndSANDrift(t *testing.T) {
@@ -313,7 +367,7 @@ func TestX509Manager_SeedFromLegacyDir(t *testing.T) {
 
 	// Write legacy cert + key into legacyDir
 	legacyMgr := NewX509Manager(&X509Config{Domains: domains, RenewBeforeFrac: 1.0 / 3.0}, legacyDir, -1, pki.rootPool, nil, func() time.Time { return now }, quietLogger())
-	if err := legacyMgr.writePair(chain, key); err != nil {
+	if _, err := legacyMgr.writePair(chain, key); err != nil {
 		t.Fatal(err)
 	}
 
@@ -336,12 +390,14 @@ func TestX509Manager_SeedFromLegacyDir(t *testing.T) {
 
 type fakeSSHCA struct {
 	mu           sync.Mutex
+	t            *testing.T
 	pki          *testPKI
 	now          func() time.Time
 	x5cDuration  time.Duration
 	popDuration  time.Duration
 	failPOP      bool
 	failX5C      bool
+	badPOPCert   *ssh.Certificate
 	x5cCalls     int
 	popCalls     int
 	lastX5CPrins []string
@@ -356,7 +412,7 @@ func (f *fakeSSHCA) SignSSHWithX5C(_ context.Context, _ []*x509.Certificate, _ c
 		return nil, errors.New("simulated x5c error")
 	}
 	n := f.now()
-	return f.pki.signSSHCert(&testing.T{}, sshPub, keyID, principals, n.Add(-time.Minute), n.Add(f.x5cDuration)), nil
+	return f.pki.signSSHCert(f.t, sshPub, keyID, principals, n.Add(-time.Minute), n.Add(f.x5cDuration)), nil
 }
 
 func (f *fakeSSHCA) RenewSSHWithPOP(_ context.Context, currentCert *ssh.Certificate, _ crypto.Signer, _ string) (*ssh.Certificate, error) {
@@ -366,8 +422,11 @@ func (f *fakeSSHCA) RenewSSHWithPOP(_ context.Context, currentCert *ssh.Certific
 	if f.failPOP {
 		return nil, errors.New("simulated sshpop error")
 	}
+	if f.badPOPCert != nil {
+		return f.badPOPCert, nil
+	}
 	n := f.now()
-	return f.pki.signSSHCert(&testing.T{}, currentCert.Key, currentCert.KeyId, currentCert.ValidPrincipals, n.Add(-time.Minute), n.Add(f.popDuration)), nil
+	return f.pki.signSSHCert(f.t, currentCert.Key, currentCert.KeyId, currentCert.ValidPrincipals, n.Add(-time.Minute), n.Add(f.popDuration)), nil
 }
 
 func TestSSHManager_BootstrapRenewAndFallback(t *testing.T) {
@@ -387,6 +446,7 @@ func TestSSHManager_BootstrapRenewAndFallback(t *testing.T) {
 	x509State := &X509State{Chain: leafChain, Leaf: leafChain[0], PrivateKey: leafKey}
 
 	ca := &fakeSSHCA{
+		t:           t,
 		pki:         pki,
 		now:         nowFn,
 		x5cDuration: 8 * time.Hour,
@@ -533,7 +593,7 @@ func TestDaemon_ReconcileReloadsAndMetrics(t *testing.T) {
 		chain, key := pki.issueLeaf(t, cfg.X509.Domains[0], cfg.X509.Domains, now.Add(-time.Minute), now.Add(365*24*time.Hour))
 		return chain, key, nil
 	}
-	sshCA := &fakeSSHCA{pki: pki, now: nowFn, x5cDuration: 8 * time.Hour, popDuration: 30 * 24 * time.Hour}
+	sshCA := &fakeSSHCA{t: t, pki: pki, now: nowFn, x5cDuration: 8 * time.Hour, popDuration: 30 * 24 * time.Hour}
 	sshMgr, err := NewSSHManager(cfg.SSH, sshCA, nowFn, quietLogger())
 	if err != nil {
 		t.Fatal(err)

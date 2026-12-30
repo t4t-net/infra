@@ -71,13 +71,18 @@ func (m *X509Manager) AccountKeyPath() string {
 	return filepath.Join(m.stateDir, "account.key")
 }
 
+// EnsureStateDir guarantees stateDir exists with the configured permissions and group.
+func (m *X509Manager) EnsureStateDir() error {
+	return ensureDir(m.stateDir, 0o750, m.gid)
+}
+
 // SeedIfNeeded performs a one-time migration from a legacy directory (e.g. /var/lib/acme/<fqdn>)
-// when stateDir has no cert/key yet and the legacy cert is currently valid and matches config.
+// when stateDir does not yet hold a valid cert+key and the legacy cert is currently valid and matches config.
 func (m *X509Manager) SeedIfNeeded() (bool, error) {
 	if m.cfg.SeedFromDir == "" {
 		return false, nil
 	}
-	if fileExists(m.FullchainPath()) && fileExists(m.KeyPath()) {
+	if st, _, _ := m.CheckDisk(); st != nil && fileExists(m.CertPath()) {
 		return false, nil
 	}
 	srcChain := filepath.Join(m.cfg.SeedFromDir, "fullchain.pem")
@@ -91,10 +96,10 @@ func (m *X509Manager) SeedIfNeeded() (bool, error) {
 		m.logger.Warn("ignoring legacy seed cert", "dir", m.cfg.SeedFromDir, "err", err)
 		return false, nil
 	}
-	if err := ensureDir(m.stateDir, 0o750, m.gid); err != nil {
+	if err := m.EnsureStateDir(); err != nil {
 		return false, err
 	}
-	if err := m.writePair(state.Chain, state.PrivateKey); err != nil {
+	if _, err := m.writePair(state.Chain, state.PrivateKey); err != nil {
 		return false, fmt.Errorf("write seeded x509 cert: %w", err)
 	}
 	m.logger.Info("seeded x509 certificate from legacy directory",
@@ -103,6 +108,20 @@ func (m *X509Manager) SeedIfNeeded() (bool, error) {
 		"not_after", state.NotAfter.Format(time.RFC3339),
 	)
 	return true, nil
+}
+
+// DiskTimestamps reads NotBefore/NotAfter from fullchain.pem even if the cert is
+// expired or mismatched, so Prometheus expiry alerts keep firing when a cert expires.
+func (m *X509Manager) DiskTimestamps() (notBefore, notAfter time.Time, ok bool) {
+	raw, err := os.ReadFile(m.FullchainPath())
+	if err != nil {
+		return time.Time{}, time.Time{}, false
+	}
+	chain, err := parseCertChainPEM(raw)
+	if err != nil || len(chain) == 0 {
+		return time.Time{}, time.Time{}, false
+	}
+	return chain[0].NotBefore, chain[0].NotAfter, true
 }
 
 // CheckDisk inspects the on-disk x509 cert and key.
@@ -131,8 +150,12 @@ func (m *X509Manager) Reconcile(ctx context.Context) (state *X509State, changed 
 	}
 
 	m.logger.Info("obtaining x509 certificate via ACME", "reason", reason, "domains", m.cfg.Domains)
-	newState, err := m.obtainAndSave(ctx)
+	newState, partialRename, err := m.obtainAndSave(ctx)
 	if err != nil {
+		// If a write failed mid-rename, disk state may be torn — do not report old st as valid.
+		if partialRename {
+			return nil, false, err
+		}
 		return st, false, err
 	}
 	m.logger.Info("installed x509 certificate",
@@ -171,6 +194,10 @@ func (m *X509Manager) validateChainAndKey(chain []*x509.Certificate, key crypto.
 	}
 	leaf := chain[0]
 
+	if leaf.IsCA {
+		return nil, errors.New("leaf certificate must not be a CA certificate")
+	}
+
 	if !publicKeysEqual(key.Public(), leaf.PublicKey) {
 		return nil, errors.New("private key does not match leaf certificate public key")
 	}
@@ -181,13 +208,17 @@ func (m *X509Manager) validateChainAndKey(chain []*x509.Certificate, key crypto.
 	}
 
 	now := m.now()
-	if _, err := leaf.Verify(x509.VerifyOptions{
-		Roots:         m.rootPool,
-		Intermediates: interPool,
-		CurrentTime:   now,
-		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
-	}); err != nil {
-		return nil, fmt.Errorf("verify certificate chain: %w", err)
+	// Machine certs are used for both TLS servers (openbao) and mTLS clients (openbao-agent, x5c).
+	// x509.VerifyOptions.KeyUsages has OR semantics, so verify ServerAuth and ClientAuth separately.
+	for _, eku := range []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth} {
+		if _, err := leaf.Verify(x509.VerifyOptions{
+			Roots:         m.rootPool,
+			Intermediates: interPool,
+			CurrentTime:   now,
+			KeyUsages:     []x509.ExtKeyUsage{eku},
+		}); err != nil {
+			return nil, fmt.Errorf("verify certificate chain (eku=%d): %w", eku, err)
+		}
 	}
 
 	if leaf.KeyUsage&x509.KeyUsageDigitalSignature == 0 {
@@ -206,6 +237,9 @@ func (m *X509Manager) validateChainAndKey(chain []*x509.Certificate, key crypto.
 	}
 
 	lifetime := leaf.NotAfter.Sub(leaf.NotBefore)
+	if lifetime <= 0 {
+		return nil, errors.New("certificate has non-positive validity lifetime")
+	}
 	renewBefore := time.Duration(float64(lifetime) * m.cfg.RenewBeforeFrac)
 	renewAt := leaf.NotAfter.Add(-renewBefore)
 
@@ -219,15 +253,14 @@ func (m *X509Manager) validateChainAndKey(chain []*x509.Certificate, key crypto.
 	}, nil
 }
 
-func (m *X509Manager) obtainAndSave(ctx context.Context) (*X509State, error) {
-	if err := ensureDir(m.stateDir, 0o750, m.gid); err != nil {
-		return nil, err
+func (m *X509Manager) obtainAndSave(ctx context.Context) (state *X509State, partialRename bool, err error) {
+	if err := m.EnsureStateDir(); err != nil {
+		return nil, false, err
 	}
 
 	var (
 		chain []*x509.Certificate
 		key   crypto.Signer
-		err   error
 	)
 	if m.obtainOverride != nil {
 		chain, key, err = m.obtainOverride(ctx)
@@ -235,17 +268,18 @@ func (m *X509Manager) obtainAndSave(ctx context.Context) (*X509State, error) {
 		chain, key, err = m.obtainViaACME(ctx)
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	state, err := m.validateChainAndKey(chain, key)
+	state, err = m.validateChainAndKey(chain, key)
 	if err != nil {
-		return nil, fmt.Errorf("newly obtained certificate failed validation: %w", err)
+		return nil, false, fmt.Errorf("newly obtained certificate failed validation: %w", err)
 	}
-	if err := m.writePair(chain, key); err != nil {
-		return nil, err
+	partialRename, err = m.writePair(chain, key)
+	if err != nil {
+		return nil, partialRename, err
 	}
-	return state, nil
+	return state, false, nil
 }
 
 func (m *X509Manager) obtainViaACME(ctx context.Context) ([]*x509.Certificate, crypto.Signer, error) {
@@ -361,12 +395,23 @@ func (m *X509Manager) obtainViaACME(ctx context.Context) ([]*x509.Certificate, c
 
 func (m *X509Manager) loadOrCreateAccountKey() (crypto.Signer, error) {
 	path := m.AccountKeyPath()
-	if raw, err := os.ReadFile(path); err == nil {
-		if k, err := parsePrivateKeyPEM(raw); err == nil {
-			return k, nil
+	raw, err := os.ReadFile(path)
+	if err == nil {
+		k, parseErr := parsePrivateKeyPEM(raw)
+		if parseErr == nil {
+			switch k.(type) {
+			case *ecdsa.PrivateKey, *rsa.PrivateKey:
+				return k, nil
+			default:
+				m.logger.Warn("unsupported ACME account key type, generating a fresh ECDSA key", "path", path, "type", fmt.Sprintf("%T", k))
+			}
+		} else {
+			m.logger.Warn("corrupt ACME account key, generating a fresh one", "path", path, "err", parseErr)
 		}
-		m.logger.Warn("corrupt ACME account key, generating a fresh one", "path", path)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read ACME account key %q: %w", path, err)
 	}
+
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("generate ACME account key: %w", err)
@@ -381,10 +426,10 @@ func (m *X509Manager) loadOrCreateAccountKey() (crypto.Signer, error) {
 	return k, nil
 }
 
-func (m *X509Manager) writePair(chain []*x509.Certificate, key crypto.Signer) error {
+func (m *X509Manager) writePair(chain []*x509.Certificate, key crypto.Signer) (bool, error) {
 	keyPEM, err := encodePrivateKeyPEM(key)
 	if err != nil {
-		return err
+		return false, err
 	}
 	leafPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: chain[0].Raw})
 	var fullPEM []byte
@@ -392,16 +437,11 @@ func (m *X509Manager) writePair(chain []*x509.Certificate, key crypto.Signer) er
 		fullPEM = append(fullPEM, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})...)
 	}
 
-	if err := atomicWriteFile(m.KeyPath(), keyPEM, 0o640, m.gid); err != nil {
-		return fmt.Errorf("write key.pem: %w", err)
-	}
-	if err := atomicWriteFile(m.CertPath(), leafPEM, 0o644, m.gid); err != nil {
-		return fmt.Errorf("write cert.pem: %w", err)
-	}
-	if err := atomicWriteFile(m.FullchainPath(), fullPEM, 0o644, m.gid); err != nil {
-		return fmt.Errorf("write fullchain.pem: %w", err)
-	}
-	return nil
+	return atomicWriteFileSet([]fileSpec{
+		{path: m.KeyPath(), data: keyPEM, mode: 0o640, gid: m.gid},
+		{path: m.CertPath(), data: leafPEM, mode: 0o644, gid: m.gid},
+		{path: m.FullchainPath(), data: fullPEM, mode: 0o644, gid: m.gid},
+	})
 }
 
 type http01Server struct {
@@ -435,7 +475,10 @@ func startHTTP01Server(addr string, logger *slog.Logger) (*http01Server, error) 
 	})
 	s.srv = &http.Server{
 		Handler:           mux,
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       30 * time.Second,
 	}
 	go func() {
 		if err := s.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -454,7 +497,9 @@ func (s *http01Server) Set(token, response string) {
 func (s *http01Server) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_ = s.srv.Shutdown(ctx)
+	if err := s.srv.Shutdown(ctx); err != nil {
+		_ = s.srv.Close()
+	}
 }
 
 func parseCertChainPEM(data []byte) ([]*x509.Certificate, error) {
@@ -548,6 +593,6 @@ func normalizeStringSet(in []string, lower bool) []string {
 }
 
 func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }

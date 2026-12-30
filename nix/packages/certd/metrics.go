@@ -12,11 +12,17 @@ import (
 	"time"
 )
 
+// MetricsSnapshot holds only scalar timestamps and counters so the HTTP metrics
+// store never retains private key or certificate object references.
 type MetricsSnapshot struct {
 	LastReconcile time.Time
 	Success       bool
-	X509          *X509State
-	SSH           *SSHState
+	HasX509       bool
+	X509NotBefore time.Time
+	X509NotAfter  time.Time
+	HasSSH        bool
+	SSHValidAfter time.Time
+	SSHValidBefore time.Time
 	X509Errors    uint64
 	SSHErrors     uint64
 	X509Renewals  uint64
@@ -59,8 +65,9 @@ func (m *MetricsStore) Handler() http.Handler {
 }
 
 type MetricsServer struct {
-	ln  net.Listener
-	srv *http.Server
+	ln    net.Listener
+	srv   *http.Server
+	errCh chan error
 }
 
 func StartMetricsServer(addr string, store *MetricsStore, logger *slog.Logger) (*MetricsServer, error) {
@@ -70,25 +77,36 @@ func StartMetricsServer(addr string, store *MetricsStore, logger *slog.Logger) (
 	}
 	srv := &http.Server{
 		Handler:           store.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
+	errCh := make(chan error, 1)
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("metrics HTTP server failed", "addr", addr, "err", err)
+			errCh <- err
 		}
 	}()
 	logger.Info("serving Prometheus metrics", "addr", ln.Addr().String())
-	return &MetricsServer{ln: ln, srv: srv}, nil
+	return &MetricsServer{ln: ln, srv: srv, errCh: errCh}, nil
 }
 
 func (s *MetricsServer) Addr() string {
 	return s.ln.Addr().String()
 }
 
+func (s *MetricsServer) Err() <-chan error {
+	return s.errCh
+}
+
 func (s *MetricsServer) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_ = s.srv.Shutdown(ctx)
+	if err := s.srv.Shutdown(ctx); err != nil {
+		_ = s.srv.Close()
+	}
 }
 
 func RenderMetrics(s MetricsSnapshot) []byte {
@@ -116,24 +134,24 @@ func RenderMetrics(s MetricsSnapshot) []byte {
 	fmt.Fprintf(&b, "certd_renewals_total{kind=\"x509\"} %d\n", s.X509Renewals)
 	fmt.Fprintf(&b, "certd_renewals_total{kind=\"ssh\"} %d\n", s.SSHRenewals)
 
-	if s.X509 != nil {
+	if s.HasX509 {
 		b.WriteString("# HELP certd_x509_not_before_timestamp_seconds Machine X.509 certificate NotBefore unix timestamp.\n")
 		b.WriteString("# TYPE certd_x509_not_before_timestamp_seconds gauge\n")
-		fmt.Fprintf(&b, "certd_x509_not_before_timestamp_seconds %d\n", s.X509.NotBefore.Unix())
+		fmt.Fprintf(&b, "certd_x509_not_before_timestamp_seconds %d\n", s.X509NotBefore.Unix())
 
 		b.WriteString("# HELP certd_x509_not_after_timestamp_seconds Machine X.509 certificate NotAfter unix timestamp.\n")
 		b.WriteString("# TYPE certd_x509_not_after_timestamp_seconds gauge\n")
-		fmt.Fprintf(&b, "certd_x509_not_after_timestamp_seconds %d\n", s.X509.NotAfter.Unix())
+		fmt.Fprintf(&b, "certd_x509_not_after_timestamp_seconds %d\n", s.X509NotAfter.Unix())
 	}
 
-	if s.SSH != nil {
+	if s.HasSSH {
 		b.WriteString("# HELP certd_ssh_valid_after_timestamp_seconds SSH host certificate ValidAfter unix timestamp.\n")
 		b.WriteString("# TYPE certd_ssh_valid_after_timestamp_seconds gauge\n")
-		fmt.Fprintf(&b, "certd_ssh_valid_after_timestamp_seconds %d\n", s.SSH.ValidAfter.Unix())
+		fmt.Fprintf(&b, "certd_ssh_valid_after_timestamp_seconds %d\n", s.SSHValidAfter.Unix())
 
 		b.WriteString("# HELP certd_ssh_valid_before_timestamp_seconds SSH host certificate ValidBefore unix timestamp.\n")
 		b.WriteString("# TYPE certd_ssh_valid_before_timestamp_seconds gauge\n")
-		fmt.Fprintf(&b, "certd_ssh_valid_before_timestamp_seconds %d\n", s.SSH.ValidBefore.Unix())
+		fmt.Fprintf(&b, "certd_ssh_valid_before_timestamp_seconds %d\n", s.SSHValidBefore.Unix())
 	}
 
 	return []byte(b.String())

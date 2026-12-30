@@ -29,12 +29,15 @@ func NewStepCAClient(caURL string, httpClient *http.Client, now func() time.Time
 	if err != nil {
 		return nil, fmt.Errorf("parse ca_url %q: %w", caURL, err)
 	}
-	host := u.Hostname()
+	host := strings.ToLower(u.Hostname())
 	if host == "" {
 		return nil, fmt.Errorf("ca_url %q has empty host", caURL)
 	}
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
+	}
+	if httpClient == nil {
+		return nil, fmt.Errorf("httpClient must not be nil")
 	}
 	if now == nil {
 		now = time.Now

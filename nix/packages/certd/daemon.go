@@ -5,7 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"time"
+)
+
+const (
+	x509PhaseTimeout   = 3 * time.Minute
+	sshPhaseTimeout    = 1 * time.Minute
+	systemdCallTimeout = 30 * time.Second
+	minNormalWait      = 1 * time.Minute
 )
 
 type Daemon struct {
@@ -60,14 +68,17 @@ func (d *Daemon) Metrics() *MetricsStore {
 	return d.metrics
 }
 
-// ReconcileOnce runs a single pass across x509 and ssh cert managers, reloads downstream
-// units when certificates change, and updates the Prometheus textfile metrics.
+// ReconcileOnce runs a single bounded pass across x509 and ssh cert managers,
+// activates ReadyTarget as soon as valid x509 certs exist, reloads downstream
+// units when certificates change, and updates the Prometheus metrics store.
 func (d *Daemon) ReconcileOnce(ctx context.Context) ReconcileResult {
 	var res ReconcileResult
 	var errs []error
 
 	if d.x509Mgr != nil {
-		st, changed, err := d.x509Mgr.Reconcile(ctx)
+		x509Ctx, cancel := context.WithTimeout(ctx, x509PhaseTimeout)
+		st, changed, err := d.x509Mgr.Reconcile(x509Ctx)
+		cancel()
 		res.X509 = st
 		res.X509Changed = changed
 		if err != nil {
@@ -78,10 +89,18 @@ func (d *Daemon) ReconcileOnce(ctx context.Context) ReconcileResult {
 			d.x509Renewals++
 			d.reloadUnits(ctx, d.cfg.X509.ReloadUnits)
 		}
+		// Activate ReadyTarget immediately once valid x509 certs exist, without waiting on SSH.
+		if res.X509 != nil {
+			d.activateReadyTarget(ctx)
+		}
+	} else {
+		d.activateReadyTarget(ctx)
 	}
 
 	if d.sshMgr != nil {
-		st, changed, err := d.sshMgr.Reconcile(ctx, res.X509)
+		sshCtx, cancel := context.WithTimeout(ctx, sshPhaseTimeout)
+		st, changed, err := d.sshMgr.Reconcile(sshCtx, res.X509)
+		cancel()
 		res.SSH = st
 		res.SSHChanged = changed
 		if err != nil {
@@ -95,9 +114,6 @@ func (d *Daemon) ReconcileOnce(ctx context.Context) ReconcileResult {
 	}
 
 	res.Err = errors.Join(errs...)
-	if d.x509Mgr == nil || res.X509 != nil {
-		d.activateReadyTarget(ctx)
-	}
 	d.writeMetrics(res)
 	return res
 }
@@ -106,7 +122,9 @@ func (d *Daemon) activateReadyTarget(ctx context.Context) {
 	if d.targetActivated || d.cfg.ReadyTarget == "" || d.reloader == nil {
 		return
 	}
-	if err := d.reloader.Start(ctx, d.cfg.ReadyTarget); err != nil {
+	startCtx, cancel := context.WithTimeout(ctx, systemdCallTimeout)
+	defer cancel()
+	if err := d.reloader.Start(startCtx, d.cfg.ReadyTarget); err != nil {
 		d.logger.Warn("failed to activate ready target", "target", d.cfg.ReadyTarget, "err", err)
 		return
 	}
@@ -122,7 +140,10 @@ func (d *Daemon) reloadUnits(ctx context.Context, units []string) {
 		if unit == "" {
 			continue
 		}
-		if err := d.reloader.Reload(ctx, unit); err != nil {
+		relCtx, cancel := context.WithTimeout(ctx, systemdCallTimeout)
+		err := d.reloader.Reload(relCtx, unit)
+		cancel()
+		if err != nil {
 			d.logger.Warn("failed to reload downstream unit", "unit", unit, "err", err)
 		} else {
 			d.logger.Info("reloaded downstream unit", "unit", unit)
@@ -131,35 +152,65 @@ func (d *Daemon) reloadUnits(ctx context.Context, units []string) {
 }
 
 func (d *Daemon) writeMetrics(res ReconcileResult) {
-	d.metrics.Update(MetricsSnapshot{
+	snap := MetricsSnapshot{
 		LastReconcile: d.now(),
 		Success:       res.Err == nil,
-		X509:          res.X509,
-		SSH:           res.SSH,
 		X509Errors:    d.x509Errors,
 		SSHErrors:     d.sshErrors,
 		X509Renewals:  d.x509Renewals,
 		SSHRenewals:   d.sshRenewals,
-	})
+	}
+
+	if res.X509 != nil {
+		snap.HasX509 = true
+		snap.X509NotBefore = res.X509.NotBefore
+		snap.X509NotAfter = res.X509.NotAfter
+	} else if d.x509Mgr != nil {
+		// Fall back to raw on-disk timestamps so expired certs stay visible to Prometheus alerts.
+		if nb, na, ok := d.x509Mgr.DiskTimestamps(); ok {
+			snap.HasX509 = true
+			snap.X509NotBefore = nb
+			snap.X509NotAfter = na
+		}
+	}
+
+	if res.SSH != nil {
+		snap.HasSSH = true
+		snap.SSHValidAfter = res.SSH.ValidAfter
+		snap.SSHValidBefore = res.SSH.ValidBefore
+	} else if d.sshMgr != nil {
+		if va, vb, ok := d.sshMgr.DiskTimestamps(); ok {
+			snap.HasSSH = true
+			snap.SSHValidAfter = va
+			snap.SSHValidBefore = vb
+		}
+	}
+
+	d.metrics.Update(snap)
 }
 
 // Run executes the long-running daemon loop:
 //  1. Optionally starts the HTTP /metrics + /healthz server if metrics_listen_addr is set.
-//  2. Optionally seeds x509 cert from legacy SeedFromDir.
+//  2. Ensures stateDir permissions and optionally seeds x509 cert from legacy SeedFromDir.
 //  3. If valid x509 certs are already on disk, activates ReadyTarget immediately before
 //     signalling systemd READY=1. Otherwise signals READY=1 immediately so boot/switch never
 //     stalls waiting on the CA, and activates ReadyTarget as soon as valid x509 certs land.
 //  4. Periodically reconciles and handles reloadCh (SIGHUP) until ctx is cancelled.
 func (d *Daemon) Run(ctx context.Context, reloadCh <-chan struct{}) error {
+	var metricsErrCh <-chan error
 	if d.cfg.MetricsListenAddr != "" {
 		srv, err := StartMetricsServer(d.cfg.MetricsListenAddr, d.metrics, d.logger)
 		if err != nil {
 			return err
 		}
 		defer srv.Close()
+		metricsErrCh = srv.Err()
 	}
 
 	if d.x509Mgr != nil {
+		if err := d.x509Mgr.EnsureStateDir(); err != nil {
+			d.logger.Warn("failed to ensure state dir permissions", "dir", d.cfg.StateDir, "err", err)
+		}
 		if _, err := d.x509Mgr.SeedIfNeeded(); err != nil {
 			d.logger.Warn("seed from legacy directory failed", "err", err)
 		}
@@ -183,6 +234,11 @@ func (d *Daemon) Run(ctx context.Context, reloadCh <-chan struct{}) error {
 	}
 
 	for {
+		if ctx.Err() != nil {
+			_ = d.notifier.Notify("STOPPING=1")
+			return nil
+		}
+
 		wait := d.nextWait()
 		timer := time.NewTimer(wait)
 		select {
@@ -190,10 +246,19 @@ func (d *Daemon) Run(ctx context.Context, reloadCh <-chan struct{}) error {
 			timer.Stop()
 			_ = d.notifier.Notify("STOPPING=1")
 			return nil
+		case err := <-metricsErrCh:
+			timer.Stop()
+			_ = d.notifier.Notify("STOPPING=1")
+			return fmt.Errorf("metrics server exited unexpectedly: %w", err)
 		case <-reloadCh:
 			timer.Stop()
 			d.logger.Info("received SIGHUP, triggering immediate reconcile")
 		case <-timer.C:
+		}
+
+		if ctx.Err() != nil {
+			_ = d.notifier.Notify("STOPPING=1")
+			return nil
 		}
 
 		res := d.ReconcileOnce(ctx)
@@ -207,12 +272,15 @@ func (d *Daemon) Run(ctx context.Context, reloadCh <-chan struct{}) error {
 
 func (d *Daemon) errorBackoff() time.Duration {
 	shift := min(max(d.consecutiveErrs-1, 0), 10)
-	b := (5 * time.Second) << shift
+	base := (5 * time.Second) << shift
 	maxWait := d.cfg.CheckEvery.Std()
 	if maxWait < 5*time.Second {
 		maxWait = 5 * time.Second
 	}
-	return min(b, maxWait)
+	base = min(base, maxWait)
+	// Add up to +20% jitter to avoid fleet thundering herds after CA outages.
+	jitter := time.Duration(rand.Int64N(int64(base/5) + 1))
+	return min(base+jitter, maxWait)
 }
 
 func (d *Daemon) nextWait() time.Duration {
@@ -221,10 +289,11 @@ func (d *Daemon) nextWait() time.Duration {
 	}
 
 	wait := d.cfg.CheckEvery.Std()
+	floor := min(minNormalWait, wait)
 	now := d.now()
 	if d.x509Mgr != nil {
 		if st, needsRenew, _ := d.x509Mgr.CheckDisk(); needsRenew {
-			return 5 * time.Second
+			return floor
 		} else if st != nil {
 			if until := st.RenewAt.Sub(now); until > 0 && until < wait {
 				wait = until
@@ -233,15 +302,15 @@ func (d *Daemon) nextWait() time.Duration {
 	}
 	if d.sshMgr != nil {
 		if st, _, needsRenew, _ := d.sshMgr.CheckDisk(); needsRenew {
-			return 5 * time.Second
+			return floor
 		} else if st != nil {
 			if until := st.RenewAt.Sub(now); until > 0 && until < wait {
 				wait = until
 			}
 		}
 	}
-	if wait < 5*time.Second {
-		wait = 5 * time.Second
+	if wait < floor {
+		wait = floor
 	}
 	return wait
 }

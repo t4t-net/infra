@@ -1,8 +1,32 @@
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 {
   networking.useDHCP = lib.mkDefault false;
   networking.useNetworkd = true;
   networking.firewall.checkReversePath = "loose";
+
+  # Per-serial DDP override for peer2peer's E810-XXVDA2 (50-7c-6f-ff-ff-3d-84-03):
+  # ice checks intel/ice/ddp/ice-<serial>.pkg before falling back to ice.pkg.
+  # The ice_lag DDP package provides lport_extract, required alongside NVM >= 4.80
+  # for active-active (802.3ad) SR-IOV VF LAG.
+  hardware.firmware = [
+    (pkgs.runCommand "ice-lag-ddp-peer2peer" { } ''
+      shopt -s nullglob
+      srcs=(${pkgs.linux-firmware}/lib/firmware/intel/ice/ddp-lag/ice_lag-*.pkg*)
+      if [ "''${#srcs[@]}" -ne 1 ]; then
+        echo "expected exactly one ice_lag DDP package in linux-firmware, found: ''${srcs[*]}" >&2
+        exit 1
+      fi
+      src="''${srcs[0]}"
+      ext="''${src##*.pkg}"
+      mkdir -p "$out/lib/firmware/intel/ice/ddp"
+      ln -s "$src" "$out/lib/firmware/intel/ice/ddp/ice-507c6fffff3d8403.pkg$ext"
+    '')
+  ];
 
   systemd.network.networks."01-vpro-oob-ethernet" = {
     enable = true;
@@ -20,20 +44,48 @@
     Mode = "802.3ad";
     TransmitHashPolicy = "layer3+4";
     LACPTransmitRate = "fast";
+    MIIMonitorSec = "100ms";
   };
 
-  systemd.network.networks."bond0-eno1np0" = {
+  # eno1np0 (PCI 0000:02:00.0, switchdev primary) must be enslaved before eno2np1 so ice_lag
+  # designates it as lag->primary.
+  systemd.network.networks."10-bond0-eno1np0" = {
     matchConfig.Name = "eno1np0";
     networkConfig.Bond = "bond0";
   };
 
-  systemd.network.networks."bond0-eno2np1" = {
+  systemd.network.networks."20-bond0-eno2np1" = {
     matchConfig.Name = "eno2np1";
     networkConfig.Bond = "bond0";
   };
 
-  systemd.network.networks."bond0" = {
+  # Switchdev bridge offloading FDB entries between bond0 (A/A VF LAG) and VF representors (eno1r*).
+  systemd.network.netdevs."br0".netdevConfig = {
+    Kind = "bridge";
+    Name = "br0";
+    MACAddress = "38:05:25:37:2b:d0";
+  };
+
+  systemd.network.networks."30-bond0" = {
     matchConfig.Name = "bond0";
+    networkConfig = {
+      Bridge = "br0";
+      LinkLocalAddressing = "no";
+    };
+    linkConfig.RequiredForOnline = "carrier";
+  };
+
+  systemd.network.networks."35-br0-vf-reprs" = {
+    matchConfig.Name = "eno1r*";
+    networkConfig = {
+      Bridge = "br0";
+      LinkLocalAddressing = "no";
+    };
+    linkConfig.RequiredForOnline = "no";
+  };
+
+  systemd.network.networks."40-br0" = {
+    matchConfig.Name = "br0";
 
     networkConfig = {
       DHCP = true;
@@ -147,14 +199,98 @@
 
   systemd.network.networks."wg-iris".matchConfig.Name = "wg-iris";
 
-  # systemd-networkd has DefaultDependencies=no, so on impermanence boots it otherwise starts
-  # before /persist/var/lib/openbao-agent is bind-mounted and silently skips creating wg-iris
-  systemd-nix.dropIns."systemd-networkd.service" = lib.mkIf config.rv32ima.secrets.enable {
-    mounts.Unit.RequiresMountsFor = [
-      "/persist"
-      config.rv32ima.secrets.stateDir
-    ];
-  };
+  systemd-nix =
+    { systemd, ... }:
+    {
+      # Configure E810 switchdev mode + pre-allocate the 32-VF pool BEFORE systemd-networkd forms
+      # bond0:
+      # 1) ice_eswitch_enable_switchdev() only sets eswitch.is_running = true when the first VF is
+      #    created, which ice_lag_chk_comp() requires when the bond comes up.
+      # 2) ice_lag_monitor_act_act() allocates secondary-PF placeholder VSIs (sec_vf[]) only once
+      #    for existing VFs when eno2np1 joins bond0.
+      units."e810-vf-lag-setup.service" = {
+        Unit = {
+          Description = "Configure Intel E810 switchdev mode and pre-allocate SR-IOV VF pool for active-active VF LAG";
+          DefaultDependencies = false;
+          After = [ "systemd-udev-trigger.service" ];
+          Before = [
+            "systemd-networkd.service"
+            "network-pre.target"
+          ];
+        };
+        Service = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          X-RestartIfChanged = false;
+          ExecStart = systemd.script {
+            inherit pkgs;
+            name = "e810-vf-lag-setup";
+            runtimeInputs = [
+              pkgs.coreutils
+              pkgs.iproute2
+              pkgs.systemd
+            ];
+            text = ''
+              pci="0000:02:00.0"
+              sec_pci="0000:02:00.1"
+              vf_count=32
+
+              for ((i = 0; i < 30; i++)); do
+                if [ -d "/sys/bus/pci/devices/$pci/net" ] && [ -d "/sys/bus/pci/devices/$sec_pci/net" ]; then
+                  break
+                fi
+                sleep 1
+              done
+
+              if [ ! -d "/sys/bus/pci/devices/$pci/net" ]; then
+                echo "e810-vf-lag-setup: $pci netdev did not appear" >&2
+                exit 1
+              fi
+
+              echo 0 > "/sys/bus/pci/devices/$pci/sriov_drivers_autoprobe"
+
+              mode=$(devlink dev eswitch show "pci/$pci")
+              cur_vfs=$(cat "/sys/bus/pci/devices/$pci/sriov_numvfs")
+
+              if [[ "$mode" == *"mode switchdev"* ]] && [ "$cur_vfs" -eq "$vf_count" ]; then
+                exit 0
+              fi
+
+              if [[ "$mode" != *"mode switchdev"* ]]; then
+                if [ "$cur_vfs" -ne 0 ]; then
+                  echo 0 > "/sys/bus/pci/devices/$pci/sriov_numvfs"
+                  cur_vfs=0
+                fi
+                devlink dev eswitch set "pci/$pci" mode switchdev
+              fi
+
+              if [ "$cur_vfs" -eq 0 ]; then
+                echo "$vf_count" > "/sys/bus/pci/devices/$pci/sriov_numvfs"
+                udevadm settle --timeout=10
+              elif [ "$cur_vfs" -ne "$vf_count" ]; then
+                echo "e810-vf-lag-setup: already has $cur_vfs VFs (want $vf_count); leaving live VFs untouched" >&2
+              fi
+            '';
+          };
+        };
+        Install.WantedBy = [ "network-pre.target" ];
+      };
+
+      # systemd-networkd has DefaultDependencies=no, so on impermanence boots it otherwise starts
+      # before /persist/var/lib/openbao-agent is bind-mounted and silently skips creating wg-iris
+      dropIns."systemd-networkd.service" = {
+        e810-vf-lag.Unit = {
+          After = [ "e810-vf-lag-setup.service" ];
+          Wants = [ "e810-vf-lag-setup.service" ];
+        };
+      }
+      // lib.optionalAttrs config.rv32ima.secrets.enable {
+        mounts.Unit.RequiresMountsFor = [
+          "/persist"
+          config.rv32ima.secrets.stateDir
+        ];
+      };
+    };
 
   # she reads untrusted input, so what comes out of this tunnel only gets th internet: not th tailnet,
   # not podman, not th /24 or anything private behind ghostholding. mangle cuz tailscaled re-inserts
@@ -165,7 +301,7 @@
     ip46tables -t mangle -F iris-egress 2>/dev/null || true
     ip46tables -t mangle -X iris-egress 2>/dev/null || true
     ip46tables -t mangle -N iris-egress
-    ip46tables -t mangle -A iris-egress ! -o bond0 -j DROP
+    ip46tables -t mangle -A iris-egress ! -o br0 -j DROP
     ip46tables -t mangle -A iris-egress -p tcp --dport 25 -j DROP
     iptables -t mangle -A iris-egress -d 10.0.0.0/8,100.64.0.0/10,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,23.190.72.0/24 -j DROP
     ip6tables -t mangle -A iris-egress -d fc00::/7,2620:c2:2000::/48 -j DROP

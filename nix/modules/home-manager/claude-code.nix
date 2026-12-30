@@ -89,6 +89,15 @@ in
           }
         ];
       };
+      agyVoiceHook = {
+        PreInvocation = [
+          {
+            type = "command";
+            command = "${voiceHooks}/bin/luna-voice-agy";
+            timeout = 10;
+          }
+        ];
+      };
     in
     {
       home.packages = [
@@ -164,6 +173,17 @@ in
         merged=$(${pkgs.jq}/bin/jq --argjson managed ${lib.escapeShellArg (builtins.toJSON managedHooks)} \
           '.hooks = ((.hooks // {}) + $managed)' <<<"$current")
         run ${pkgs.bash}/bin/bash -c 'printf "%s\n" "$1" > "$2"' _ "$merged" "$settings"
+      '';
+
+      # ~/.gemini/config/hooks.json also holds herdr's hook, so merge only our named "luna-voice" entry
+      home.activation.agyVoiceHooks = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+        agy_hooks="${config.home.homeDirectory}/.gemini/config/hooks.json"
+        run mkdir -p "$(dirname "$agy_hooks")"
+        current=$(cat "$agy_hooks" 2>/dev/null || echo '{}')
+        [[ -s "$agy_hooks" ]] || current='{}'
+        merged=$(${pkgs.jq}/bin/jq --argjson hook ${lib.escapeShellArg (builtins.toJSON agyVoiceHook)} \
+          '. + { "luna-voice": $hook }' <<<"$current")
+        run ${pkgs.bash}/bin/bash -c 'printf "%s\n" "$1" > "$2"' _ "$merged" "$agy_hooks"
       '';
 
       home.file.${icmConfigPath}.source = icmConfig;

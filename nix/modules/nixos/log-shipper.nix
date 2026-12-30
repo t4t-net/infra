@@ -30,9 +30,11 @@ in
   config = lib.mkIf cfg.enable {
     services.journald.upload = {
       enable = true;
+      # Leave NetworkTimeoutSec unset: systemd-journal-upload maps it to CURLOPT_TIMEOUT
+      # (total request duration), which kills large initial backlog streams mid-upload
+      # before VictoriaLogs sends its HTTP 200 response.
       settings.Upload = {
         URL = cfg.url;
-        NetworkTimeoutSec = "30s";
       };
     };
 
@@ -45,6 +47,7 @@ in
         "network-online.target"
         "tailscaled.service"
       ];
+      unitConfig.StartLimitIntervalSec = 0;
       # libcurl explicitly ignores uppercase HTTP_PROXY for http:// URLs (httpoxy mitigation),
       # so pass lowercase http_proxy/https_proxy alongside uppercase variants.
       environment = lib.optionalAttrs (cfg.proxy != null) {

@@ -64,6 +64,11 @@ in
         "certd.service"
         certCfg.readyTarget
       ];
+      wants = [ "certd.service" ];
+      unitConfig.ConditionPathExists = [
+        certCfg.certFile
+        certCfg.keyFile
+      ];
       serviceConfig = {
         # purely local on th droplet (AWS KMS creds 4 auto-unseal), never committed 2 git
         EnvironmentFile = "/etc/openbao/environment";

@@ -331,6 +331,11 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    systemd.tmpfiles.rules = [ "d ${textfileDir} 0755 root root -" ];
+    services.prometheus.exporters.node.extraFlags = [
+      "--collector.textfile.directory=${textfileDir}"
+    ];
+
     rv32ima.secrets.templates.${discordSecret} = lib.mkIf cfg.discord.enable {
       contents = ''{{- with secret "${cfg.discord.secretPath}" -}}{{ .Data.data.discord_webhook }}{{- end -}}'';
     };

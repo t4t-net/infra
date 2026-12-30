@@ -66,13 +66,14 @@
             dst = [ "*" ];
             ip = [ "tcp:9100" ];
           }
-          # routinator (8323), bird_exporter (9324), nd smartctl_exporter (9633) on infra hosts
+          # routinator (8323), bird_exporter (9324), certd (9402), nd smartctl_exporter (9633) on infra hosts
           {
             src = [ "tag:monitoring" ];
             dst = [ "tag:infra" ];
             ip = [
               "tcp:8323"
               "tcp:9324"
+              "tcp:9402"
               "tcp:9633"
             ];
           }

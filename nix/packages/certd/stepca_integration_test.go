@@ -328,14 +328,12 @@ func TestRealStepCA_FullACMEHTTP01(t *testing.T) {
 	defer cancel()
 
 	stateDir := filepath.Join(ca.dir, "certd-state")
-	metricsPath := filepath.Join(ca.dir, "certd.prom")
 	hostKeyPath, hostPubPath, _, _ := writeTestHostSSHKey(t, ca.dir)
 
 	cfg := &Config{
 		CAURL:       ca.caURL,
 		RootCAPath:  ca.rootPath,
 		StateDir:    stateDir,
-		MetricsPath: metricsPath,
 		CheckEvery:  Duration(15 * time.Minute),
 		HTTPTimeout: Duration(15 * time.Second),
 		X509: &X509Config{

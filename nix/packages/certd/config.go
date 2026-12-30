@@ -41,16 +41,16 @@ func (d Duration) Std() time.Duration {
 }
 
 type Config struct {
-	CAURL       string      `json:"ca_url"`
-	RootCAPath  string      `json:"root_ca_path"`
-	StateDir    string      `json:"state_dir"`
-	Group       string      `json:"group"`
-	MetricsPath string      `json:"metrics_path"`
-	ReadyTarget string      `json:"ready_target"`
-	CheckEvery  Duration    `json:"check_every"`
-	HTTPTimeout Duration    `json:"http_timeout"`
-	X509        *X509Config `json:"x509"`
-	SSH         *SSHConfig  `json:"ssh"`
+	CAURL             string      `json:"ca_url"`
+	RootCAPath        string      `json:"root_ca_path"`
+	StateDir          string      `json:"state_dir"`
+	Group             string      `json:"group"`
+	MetricsListenAddr string      `json:"metrics_listen_addr"`
+	ReadyTarget       string      `json:"ready_target"`
+	CheckEvery        Duration    `json:"check_every"`
+	HTTPTimeout       Duration    `json:"http_timeout"`
+	X509              *X509Config `json:"x509"`
+	SSH               *SSHConfig  `json:"ssh"`
 }
 
 type X509Config struct {

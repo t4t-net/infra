@@ -1,8 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -15,6 +21,74 @@ type MetricsSnapshot struct {
 	SSHErrors     uint64
 	X509Renewals  uint64
 	SSHRenewals   uint64
+}
+
+type MetricsStore struct {
+	mu   sync.RWMutex
+	snap MetricsSnapshot
+	set  bool
+}
+
+func (m *MetricsStore) Update(snap MetricsSnapshot) {
+	m.mu.Lock()
+	m.snap = snap
+	m.set = true
+	m.mu.Unlock()
+}
+
+func (m *MetricsStore) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+		m.mu.RLock()
+		snap := m.snap
+		set := m.set
+		m.mu.RUnlock()
+
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		if !set {
+			_, _ = w.Write([]byte("# certd has not completed its first reconcile yet\n"))
+			return
+		}
+		_, _ = w.Write(RenderMetrics(snap))
+	})
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	return mux
+}
+
+type MetricsServer struct {
+	ln  net.Listener
+	srv *http.Server
+}
+
+func StartMetricsServer(addr string, store *MetricsStore, logger *slog.Logger) (*MetricsServer, error) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("listen metrics %q: %w", addr, err)
+	}
+	srv := &http.Server{
+		Handler:           store.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	go func() {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("metrics HTTP server failed", "addr", addr, "err", err)
+		}
+	}()
+	logger.Info("serving Prometheus metrics", "addr", ln.Addr().String())
+	return &MetricsServer{ln: ln, srv: srv}, nil
+}
+
+func (s *MetricsServer) Addr() string {
+	return s.ln.Addr().String()
+}
+
+func (s *MetricsServer) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = s.srv.Shutdown(ctx)
 }
 
 func RenderMetrics(s MetricsSnapshot) []byte {
@@ -63,11 +137,4 @@ func RenderMetrics(s MetricsSnapshot) []byte {
 	}
 
 	return []byte(b.String())
-}
-
-func WriteMetricsFile(path string, snap MetricsSnapshot) error {
-	if path == "" {
-		return nil
-	}
-	return atomicWriteFile(path, RenderMetrics(snap), 0o644, -1)
 }

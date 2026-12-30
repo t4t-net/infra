@@ -33,7 +33,7 @@ let
     root_ca_path = "${cfg.rootCA}";
     state_dir = cfg.stateDir;
     group = cfg.group;
-    metrics_path = cfg.metricsPath;
+    metrics_listen_addr = cfg.metricsListenAddr;
     ready_target = cfg.readyTarget;
     check_every = cfg.checkEvery;
     http_timeout = "30s";
@@ -155,10 +155,10 @@ in
       description = "Maximum interval between certificate reconciliation checks.";
     };
 
-    metricsPath = lib.mkOption {
+    metricsListenAddr = lib.mkOption {
       type = lib.types.str;
-      default = "/var/lib/prometheus-node-exporter-text-files/certd.prom";
-      description = "Path where certd writes Prometheus textfile metrics.";
+      default = ":9402";
+      description = "Listen address for certd's Prometheus /metrics and /healthz HTTP endpoint (Tailscale-only; not opened in public firewall).";
     };
 
     certDir = lib.mkOption {

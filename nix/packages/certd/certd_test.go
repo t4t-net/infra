@@ -17,6 +17,8 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -495,7 +497,6 @@ func TestDaemon_ReconcileReloadsAndMetrics(t *testing.T) {
 	pki := newTestPKI(t, now)
 	dir := t.TempDir()
 	stateDir := filepath.Join(dir, "state")
-	metricsPath := filepath.Join(dir, "certd.prom")
 
 	keyPath, pubPath, _, _ := writeTestHostSSHKey(t, dir)
 	caPubPath := filepath.Join(dir, "ssh-host-ca.pub")
@@ -506,7 +507,6 @@ func TestDaemon_ReconcileReloadsAndMetrics(t *testing.T) {
 	cfg := &Config{
 		CAURL:       "https://ca.t4t.net",
 		StateDir:    stateDir,
-		MetricsPath: metricsPath,
 		ReadyTarget: "certd-certificates-valid.target",
 		CheckEvery:  Duration(15 * time.Minute),
 		X509: &X509Config{
@@ -567,11 +567,12 @@ func TestDaemon_ReconcileReloadsAndMetrics(t *testing.T) {
 		t.Fatalf("expected ready target started only once, got %v", reloader.started)
 	}
 
-	rawMetrics, err := os.ReadFile(metricsPath)
-	if err != nil {
-		t.Fatalf("read metrics: %v", err)
+	rec := httptest.NewRecorder()
+	d.Metrics().Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /metrics status=%d", rec.Code)
 	}
-	m := string(rawMetrics)
+	m := rec.Body.String()
 	for _, want := range []string{
 		"certd_last_reconcile_success 1",
 		"certd_renewals_total{kind=\"x509\"} 1",
@@ -582,6 +583,12 @@ func TestDaemon_ReconcileReloadsAndMetrics(t *testing.T) {
 		if !strings.Contains(m, want) {
 			t.Errorf("metrics output missing %q:\n%s", want, m)
 		}
+	}
+
+	hz := httptest.NewRecorder()
+	d.Metrics().Handler().ServeHTTP(hz, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if hz.Code != http.StatusOK || strings.TrimSpace(hz.Body.String()) != "ok" {
+		t.Fatalf("GET /healthz status=%d body=%q", hz.Code, hz.Body.String())
 	}
 }
 

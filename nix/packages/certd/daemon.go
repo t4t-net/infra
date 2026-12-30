@@ -14,6 +14,7 @@ type Daemon struct {
 	sshMgr   *SSHManager
 	reloader UnitReloader
 	notifier Notifier
+	metrics  *MetricsStore
 	now      func() time.Time
 	logger   *slog.Logger
 
@@ -49,9 +50,14 @@ func NewDaemon(cfg *Config, x509Mgr *X509Manager, sshMgr *SSHManager, reloader U
 		sshMgr:   sshMgr,
 		reloader: reloader,
 		notifier: notifier,
+		metrics:  &MetricsStore{},
 		now:      now,
 		logger:   logger,
 	}
+}
+
+func (d *Daemon) Metrics() *MetricsStore {
+	return d.metrics
 }
 
 // ReconcileOnce runs a single pass across x509 and ssh cert managers, reloads downstream
@@ -125,10 +131,7 @@ func (d *Daemon) reloadUnits(ctx context.Context, units []string) {
 }
 
 func (d *Daemon) writeMetrics(res ReconcileResult) {
-	if d.cfg.MetricsPath == "" {
-		return
-	}
-	snap := MetricsSnapshot{
+	d.metrics.Update(MetricsSnapshot{
 		LastReconcile: d.now(),
 		Success:       res.Err == nil,
 		X509:          res.X509,
@@ -137,19 +140,25 @@ func (d *Daemon) writeMetrics(res ReconcileResult) {
 		SSHErrors:     d.sshErrors,
 		X509Renewals:  d.x509Renewals,
 		SSHRenewals:   d.sshRenewals,
-	}
-	if err := WriteMetricsFile(d.cfg.MetricsPath, snap); err != nil {
-		d.logger.Warn("failed to write metrics file", "path", d.cfg.MetricsPath, "err", err)
-	}
+	})
 }
 
 // Run executes the long-running daemon loop:
-//  1. Optionally seeds x509 cert from legacy SeedFromDir.
-//  2. If valid x509 certs are already on disk, activates ReadyTarget immediately before
+//  1. Optionally starts the HTTP /metrics + /healthz server if metrics_listen_addr is set.
+//  2. Optionally seeds x509 cert from legacy SeedFromDir.
+//  3. If valid x509 certs are already on disk, activates ReadyTarget immediately before
 //     signalling systemd READY=1. Otherwise signals READY=1 immediately so boot/switch never
 //     stalls waiting on the CA, and activates ReadyTarget as soon as valid x509 certs land.
-//  3. Periodically reconciles and handles reloadCh (SIGHUP) until ctx is cancelled.
+//  4. Periodically reconciles and handles reloadCh (SIGHUP) until ctx is cancelled.
 func (d *Daemon) Run(ctx context.Context, reloadCh <-chan struct{}) error {
+	if d.cfg.MetricsListenAddr != "" {
+		srv, err := StartMetricsServer(d.cfg.MetricsListenAddr, d.metrics, d.logger)
+		if err != nil {
+			return err
+		}
+		defer srv.Close()
+	}
+
 	if d.x509Mgr != nil {
 		if _, err := d.x509Mgr.SeedIfNeeded(); err != nil {
 			d.logger.Warn("seed from legacy directory failed", "err", err)

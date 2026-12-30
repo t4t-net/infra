@@ -123,8 +123,9 @@
       "d /persist/home/luna/.config/jj/conf.d 0755 luna users -"
       "L+ /persist/home/luna/.config/jj/conf.d/10-luna-vm.toml - - - - /run/luna-meta/jj-config.toml"
       "d /persist/nix-rw-store 0755 root root -"
-      # guest end of th forwarded rex, icm, nd read-only metrics sockets. 0700 luna so nothing else in th vm can dial em
+      # guest end of th forwarded rex, rex-inbox, icm, nd read-only metrics sockets. 0700 luna so nothing else in th vm can dial em
       "d /run/luna-rex 0700 luna users -"
+      "d /run/luna-rex-inbox 0700 luna users -"
       "d /run/luna-icm 0700 luna users -"
       "d /run/luna-metrics 0700 luna users -"
       "L+ /bin/bash - - - - ${pkgs.bashInteractive}/bin/bash"
@@ -284,6 +285,10 @@
     environment.etc."luna-sandbox/pi-packages/pi-subagents".source =
       "${pkgs.rv32ima.pi-subagents}/lib/node_modules/pi-subagents";
 
+    # stable path 4 rex-inbox skill copied into ~/.gemini/config/skills/rex-inbox/SKILL.md at boot
+    environment.etc."luna-sandbox/rex-inbox-skill.md".source =
+      "${pkgs.rv32ima.rex-inbox}/share/rex-inbox/SKILL.md";
+
     # rex's codex SessionStart hook (loads which rex terminal codex runs in). luna-vm's sync merges it
     # into ~/.codex/hooks.json. plain `rex` here goes 2 REX_SERVER, nd exits quietly wen rex isnt forwarded
     environment.etc."luna-sandbox/codex-hooks.json".text = builtins.toJSON {
@@ -315,7 +320,7 @@
 
       memories!! at th start of every session, check `/home/luna/.claude/projects/-workspace/memory/MEMORY.md` (a live read-write VirtioFS mount of th host's project memory dir via `/run/luna-memory`) for project memories — especially `commit-attribution-luna-only.md` and `luna-github-app.md`!!
 
-      networking is `vmnet` user-mode NAT so u have normal internet. rex!! luna-vm forwards ellie's mac rex server in as a unix socket at `/run/luna-rex/server.sock` nd sets `REX_SERVER` 2 it, so plain `rex` drives terminals on her mac (no tcp proxy, no `-S 127.0.0.1:3940` in here). th server sees ellie's ssh as th peer, not my block, so name targets explicitly: `$REX_BLOCK` is th mac block luna-vm runs in, so `-s "$REX_BLOCK"` 4 commands tht take a session. if `REX_SERVER` is unset, rex wasnt running wen ellie launched me nd theres no rex this boot. icm!! luna-vm also bridges ellie's mac `icm serve` in at `/run/luna-icm/server.sock`, nd `/run/current-system/sw/bin/luna-icm-mcp` proxies stdio MCP straight 2 it (wired into claude, agy, nd codex) so memories + onnx embeddings stay unified w her mac without touching sqlite over virtiofs. metrics!! luna-vm bridges read-only VictoriaMetrics (`https://vm.tail09d5b.ts.net`, gated by `vmauth`) in at `/run/luna-metrics/vm.sock`, so `vm-query 'up'` or `curl --unix-socket /run/luna-metrics/vm.sock http://vm.tail09d5b.ts.net/api/v1/label/__name__/values` queries live fleet metrics straight from in here. herdr!! `herdr` is installed in here w claude/codex/antigravity-cli/pi integrations so multiple puppies can share one daemonized terrarium (`luna-vm up` / `herdr-vm` / `herdr --remote luna-sandbox`). host SSH connects over `virtio-vsock` port 2222. there r zero host SSH keys in here; `/etc/gitconfig` rewrites GitHub SSH URLs 2 HTTPS nd gets creds from `gh` so `jj git fetch` works out of th box, nd `jj`/`git` author identity is staged from ellie's mac per shared repo into `/run/luna-meta/jj-config.toml` + `/run/luna-meta/gitconfig` :3 oh and Rosetta 2 is enabled so `x86_64-linux` binaries work via `binfmt_misc` too!! have fun zoomies!!
+      networking is `vmnet` user-mode NAT so u have normal internet. rex!! luna-vm forwards ellie's mac rex server in as a unix socket at `/run/luna-rex/server.sock` nd sets `REX_SERVER` 2 it, so plain `rex` drives terminals on her mac (no tcp proxy, no `-S 127.0.0.1:3940` in here). th server sees ellie's ssh as th peer, not my block, so name targets explicitly: `$REX_BLOCK` is th mac block luna-vm runs in, so `-s "$REX_BLOCK"` 4 commands tht take a session. if `REX_SERVER` is unset, rex wasnt running wen ellie launched me nd theres no rex this boot. rex-inbox!! luna-vm also forwards ellie's mac `rex-inbox` hub socket in at `/run/luna-rex-inbox/hub.sock` (`REX_INBOX_SOCKET` + `REX_INBOX_VIA=local`), so u can coordinate w sibling puppies in other Rex panes via `rex-inbox agents`, `rex-inbox name <name>`, `rex-inbox send --to <peer|me>`, `rex-inbox reply <id>`, `rex-inbox inbox`, nd `rex-inbox wait` :3 icm!! luna-vm also bridges ellie's mac `icm serve` in at `/run/luna-icm/server.sock`, nd `/run/current-system/sw/bin/luna-icm-mcp` proxies stdio MCP straight 2 it (wired into claude, agy, nd codex) so memories + onnx embeddings stay unified w her mac without touching sqlite over virtiofs. metrics!! luna-vm bridges read-only VictoriaMetrics (`https://vm.tail09d5b.ts.net`, gated by `vmauth`) in at `/run/luna-metrics/vm.sock`, so `vm-query 'up'` or `curl --unix-socket /run/luna-metrics/vm.sock http://vm.tail09d5b.ts.net/api/v1/label/__name__/values` queries live fleet metrics straight from in here. herdr!! `herdr` is installed in here w claude/codex/antigravity-cli/pi integrations so multiple puppies can share one daemonized terrarium (`luna-vm up` / `herdr-vm` / `herdr --remote luna-sandbox`). host SSH connects over `virtio-vsock` port 2222. there r zero host SSH keys in here; `/etc/gitconfig` rewrites GitHub SSH URLs 2 HTTPS nd gets creds from `gh` so `jj git fetch` works out of th box, nd `jj`/`git` author identity is staged from ellie's mac per shared repo into `/run/luna-meta/jj-config.toml` + `/run/luna-meta/gitconfig` :3 oh and Rosetta 2 is enabled so `x86_64-linux` binaries work via `binfmt_misc` too!! have fun zoomies!!
     '';
 
     environment.systemPackages = with pkgs; [
@@ -337,6 +342,7 @@
       rv32ima.herdr
       rv32ima.luna-gh
       rv32ima.luna-voice-hooks
+      rv32ima.rex-inbox
       # stdio MCP proxy 2 ellie's host-side `icm serve` forwarded at /run/luna-icm/server.sock
       (writeShellScriptBin "luna-icm-mcp" ''
         set -euo pipefail

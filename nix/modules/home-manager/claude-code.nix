@@ -32,6 +32,8 @@ in
         };
       voiceHooks = pkgs.rv32ima.luna-voice-hooks;
       icmBin = lib.getExe pkgs.rv32ima.icm;
+      rexInbox = pkgs.rv32ima.rex-inbox;
+      rexInboxBin = lib.getExe rexInbox;
       icmConfigPath =
         if pkgs.stdenv.isDarwin then
           "Library/Application Support/dev.icm.icm/config.toml"
@@ -76,6 +78,15 @@ in
               }
             ];
           }
+          {
+            hooks = [
+              {
+                type = "command";
+                command = "${rexInboxBin} hook stop";
+                timeout = 10;
+              }
+            ];
+          }
         ];
       };
     in
@@ -90,6 +101,8 @@ in
         pkgs.rv32ima.icm
         # agent-native terminal workspace manager (local + remote luna-sandbox over ssh)
         pkgs.rv32ima.herdr
+        # inter-agent messaging hub & inbox on top of Rex
+        rexInbox
       ]
       ++ lib.optionals lunaVmCfg.enable [
         # luna's own github identity (th luna-t4t app), so her PRs need ellie's approval
@@ -154,6 +167,17 @@ in
       '';
 
       home.file.${icmConfigPath}.source = icmConfig;
+      # stable path 4 Rex init.lua: dofile(os.getenv("HOME") .. "/.config/rex/rex-inbox.lua")
+      home.file.".config/rex/rex-inbox.lua".source = "${rexInbox}/share/rex-inbox/init.lua";
+
+      # install rex-inbox skill (claude, codex, agy) nd codex Stop hook (claude Stop hook is in managedHooks above)
+      home.activation.rexInboxSetup = lib.hm.dag.entryAfter [ "linkGeneration" "claudeVoiceHooks" ] ''
+        run ${rexInboxBin} skill install >/dev/null 2>&1 || true
+        run ${rexInboxBin} hooks install >/dev/null 2>&1 || true
+        agy_skill="${config.home.homeDirectory}/.gemini/config/skills/rex-inbox/SKILL.md"
+        run mkdir -p "$(dirname "$agy_skill")"
+        run cp -f ${lib.escapeShellArg "${rexInbox}/share/rex-inbox/SKILL.md"} "$agy_skill"
+      '';
 
       # ~/.claude.json, ~/.codex/config.toml, nd ~/.gemini/config/mcp_config.json r mutable runtime
       # state, so merge th icm mcp entry on switch instead of owning th whole files

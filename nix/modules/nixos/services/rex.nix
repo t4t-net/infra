@@ -2,6 +2,7 @@
   inputs,
   config,
   lib,
+  pkgs,
   ...
 }:
 # rex personal server 4 ellie,, a systemd user service so terminals run as her. th rex nixos
@@ -21,6 +22,7 @@ in
       # home-manager/common.nix owns ~/.ssh/config (out-of-store symlink 2 dotfiles), so hm's
       # programs.ssh cant, nd th xterm-rex fallback goes in /etc/ssh/ssh_config below instead
       programs.rex.sshGuard = false;
+      home.packages = [ pkgs.rv32ima.rex-inbox ];
     };
 
     # without lingering th user service stops at logout nd takes every session w it

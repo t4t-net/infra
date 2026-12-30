@@ -54,7 +54,7 @@ Use `rv32ima.machine.bootstrapTarget`. If you're connected to ghostholding in KO
 
 ## After You've Bootstrapped
 
-After a couple of seconds, the machine should come alive and should be available to SSH into. Once you've SSH'd in, you'll want to run these following commands to bootstrap the system for the first time. You'll see some errors relating to "could not decrypt secrets". **IT IS CRUCIAL THAT YOU DO NOT REBOOT THE SYSTEM UNTIL YOU HAVE FINISHED EVERY LAST STEP, OTHERWISE YOU WILL BE LOCKED OUT OF THE SYSTEM!**
+After a couple of seconds, the machine should come alive and should be available to SSH into. Once you've SSH'd in, you'll want to run these following commands to bootstrap the system for the first time. **IT IS CRUCIAL THAT YOU DO NOT REBOOT THE SYSTEM UNTIL YOU HAVE FINISHED EVERY LAST STEP, OTHERWISE YOU WILL BE LOCKED OUT OF THE SYSTEM!**
 
 NOTE: nixos-install will likely fail due to missing Secure Boot keys. We'll fix this later.
 
@@ -66,29 +66,10 @@ nixos-enter
 zfs snapshot zroot/root@blank
 ssh-keygen -t rsa -f /persist/etc/ssh/ssh_host_rsa_key
 ssh-keygen -t ed25519 -f /persist/etc/ssh/ssh_host_ed25519_key
-cat /persist/etc/ssh/ssh_host_ed25519_key.pub | nix run nixpkgs#ssh-to-age
 exit
 ```
 
-The last command should've produced an output that starts with `age....`. Copy that long string to .sops.yaml, and add the machine to the relevant secrets. You'll need to then run:
-
-```
-sops updatekeys nix/modules/users/*/secrets/password.yaml
-```
-
-on every file that the new machine needs access to. After you've done that, commit the new secrets to this repo, and push to GitHub. Then, on the target machine, run the following:
-
-```
-MACHINE="peer2peer"
-sudo nixos-install --no-root-password --flake "github:rv32ima/dotfiles?dir=nix#${MACHINE}"
-```
-
-Once you've done that, verify that the secrets now get decrypted by running the following:
-
-```
-nixos-enter
-exit
-```
+Host secrets come from OpenBao via `openbao-agent` using the machine's `step-ca` ACME cert against the shared `fleet` auth role (which grants read access to `kv/data/shared/*` and `kv/data/<fqdn>/*`). Make sure any host-specific secrets exist under `kv/<fqdn>/*` in OpenBao before first boot.
 
 Now it's time to enroll the secure boot keys. Assuming the system is in setup mode (which they usually are), you'll need to run the following:
 

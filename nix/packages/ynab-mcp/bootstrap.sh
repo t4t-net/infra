@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # one-time: get a read-only ynab grant nd hand its refresh token 2 ynab-mcp on iris. runs on ellie's
-# laptop, cuz th client secret comes out of sops nd th consent page needs a browser
+# laptop, cuz th client secret comes out of bao nd th consent page needs a browser
 set -euo pipefail
 
-secrets="${1:-$(dirname "$0")/../../machines/nixos/iris/secrets/ynab-mcp.yaml}"
 host="${YNAB_MCP_HOST:-iris.sfo.t4t.net}"
+kv_path="${1:-kv/${host}/ynab-mcp}"
 redirect="${YNAB_REDIRECT_URI:-urn:ietf:wg:oauth:2.0:oob}"
 
-client_id="$(sops -d --extract '["client_id"]' "$secrets")"
-client_secret="$(sops -d --extract '["client_secret"]' "$secrets")"
+client_id="$(bao kv get -field=client_id "$kv_path")"
+client_secret="$(bao kv get -field=client_secret "$kv_path")"
 state="$(openssl rand -hex 16)"
 
 uri() { jq -rn --arg v "$1" '$v|@uri'; }

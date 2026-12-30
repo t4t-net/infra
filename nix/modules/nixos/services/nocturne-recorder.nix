@@ -12,15 +12,16 @@
   options.rv32ima.services.nocturneRecorder.enable = lib.mkEnableOption "Nocturne Pod 4 telemetry recorder";
 
   config = lib.mkIf config.rv32ima.services.nocturneRecorder.enable {
-    systemd.services.nocturne-recorder = {
-      description = "nocturne pod 4 raw telemetry archiver";
-      after = [
-        "network-online.target"
-        "tailscaled.service"
-      ];
-      wants = [ "network-online.target" ];
-      wantedBy = [ "multi-user.target" ];
-      serviceConfig = {
+    systemd-nix.units."nocturne-recorder.service" = {
+      Unit = {
+        Description = "nocturne pod 4 raw telemetry archiver";
+        After = [
+          "network-online.target"
+          "tailscaled.service"
+        ];
+        Wants = [ "network-online.target" ];
+      };
+      Service = {
         ExecStart = "${lib.getExe pkgs.python3} ${inputs.nocturne}/scripts/record_raw.py --url ws://eight-pod:3000/ws/raw --out /var/lib/nocturne-recorder";
         Restart = "always";
         RestartSec = "5s";
@@ -28,12 +29,13 @@
         StateDirectory = "nocturne-recorder";
         ProtectHome = true;
         PrivateDevices = true;
-        CapabilityBoundingSet = "";
+        CapabilityBoundingSet = [ ];
         RestrictAddressFamilies = [
           "AF_INET"
           "AF_INET6"
         ];
       };
+      Install.WantedBy = [ "multi-user.target" ];
     };
   };
 }

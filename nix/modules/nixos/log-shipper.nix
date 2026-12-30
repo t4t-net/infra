@@ -38,23 +38,27 @@ in
       };
     };
 
-    systemd.services."systemd-journal-upload" = {
-      after = [
-        "network-online.target"
-        "tailscaled.service"
-      ];
-      wants = [
-        "network-online.target"
-        "tailscaled.service"
-      ];
-      unitConfig.StartLimitIntervalSec = 0;
+    systemd-nix.dropIns."systemd-journal-upload.service".log-shipper = {
+      Unit = {
+        After = [
+          "network-online.target"
+          "tailscaled.service"
+        ];
+        Wants = [
+          "network-online.target"
+          "tailscaled.service"
+        ];
+        StartLimitIntervalSec = 0;
+      };
       # libcurl explicitly ignores uppercase HTTP_PROXY for http:// URLs (httpoxy mitigation),
       # so pass lowercase http_proxy/https_proxy alongside uppercase variants.
-      environment = lib.optionalAttrs (cfg.proxy != null) {
-        http_proxy = cfg.proxy;
-        https_proxy = cfg.proxy;
-        HTTP_PROXY = cfg.proxy;
-        HTTPS_PROXY = cfg.proxy;
+      Service = lib.mkIf (cfg.proxy != null) {
+        Environment = {
+          http_proxy = cfg.proxy;
+          https_proxy = cfg.proxy;
+          HTTP_PROXY = cfg.proxy;
+          HTTPS_PROXY = cfg.proxy;
+        };
       };
     };
   };

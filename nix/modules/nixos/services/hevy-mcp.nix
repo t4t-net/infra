@@ -20,26 +20,28 @@ in
 
     # on th host so th key stays out of th container. loopback w no bearer token, cuz th build has
     # no write tools nd a token would only end up in that same .env
-    systemd.services.hevy-mcp = {
-      description = "read-only hevy mcp server 4 iris";
-      after = [ "network-online.target" ];
-      wants = [ "network-online.target" ];
-      before = [ "hermes-agent.service" ];
-      wantedBy = [ "multi-user.target" ];
-      environment.HEVY_MCP_TELEMETRY = "0";
-      serviceConfig = {
+    systemd-nix.units."hevy-mcp.service" = {
+      Unit = {
+        Description = "read-only hevy mcp server 4 iris";
+        After = [ "network-online.target" ];
+        Wants = [ "network-online.target" ];
+        Before = [ "hermes-agent.service" ];
+      };
+      Service = {
+        Environment.HEVY_MCP_TELEMETRY = "0";
         ExecStart = "${lib.getExe pkgs.rv32ima.hevy-mcp} --transport http --host 127.0.0.1 --port ${toString port}";
         EnvironmentFile = config.rv32ima.secrets.templates."hevy-mcp/env".path;
         Restart = "on-failure";
         DynamicUser = true;
         ProtectHome = true;
         PrivateDevices = true;
-        CapabilityBoundingSet = "";
+        CapabilityBoundingSet = [ ];
         RestrictAddressFamilies = [
           "AF_INET"
           "AF_INET6"
         ];
       };
+      Install.WantedBy = [ "multi-user.target" ];
     };
 
     # th server is already read-only, this is just th second layer. --network=host is wat lets th

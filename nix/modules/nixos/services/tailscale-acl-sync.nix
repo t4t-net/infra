@@ -72,42 +72,46 @@ in
       restartUnits = [ "tailscale-acl-sync.service" ];
     };
 
-    systemd.services.tailscale-acl-sync = {
-      description = "Reconcile Tailscale ACLs and device tags from OpenBao + NixOS";
-      wantedBy = [ "multi-user.target" ];
-      after = [
-        "network-online.target"
-        "tailscaled.service"
-        "openbao-agent.service"
-      ];
-      wants = [
-        "network-online.target"
-        "tailscaled.service"
-      ];
-      # RemainAfterExit keeps the unit active so switch-to-configuration re-runs it
-      # whenever desiredFile changes; openbao-agent restarts it when Bao secrets change.
-      restartTriggers = [ desiredFile ];
-      unitConfig = {
-        ConditionPathExists = [
-          basePolicyPath
-          oauthEnvPath
-        ];
+    systemd-nix =
+      { systemd, ... }:
+      {
+        units."tailscale-acl-sync.service" = {
+          Unit = {
+            Description = "Reconcile Tailscale ACLs and device tags from OpenBao + NixOS";
+            After = [
+              "network-online.target"
+              "tailscaled.service"
+              "openbao-agent.service"
+            ];
+            Wants = [
+              "network-online.target"
+              "tailscaled.service"
+            ];
+            # RemainAfterExit keeps the unit active so switch-to-configuration re-runs it
+            # whenever desiredFile changes; openbao-agent restarts it when Bao secrets change.
+            X-Restart-Triggers = "${desiredFile}";
+            ConditionPathExists = [
+              basePolicyPath
+              oauthEnvPath
+            ];
+          };
+          Service = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            EnvironmentFile = oauthEnvPath;
+            ExecStart = systemd.exec (
+              [
+                (lib.getExe cfg.package)
+                "--base=${basePolicyPath}"
+                "--desired=${desiredFile}"
+                "--tailnet=${cfg.tailnet}"
+              ]
+              ++ lib.optional cfg.dryRun "--dry-run"
+              ++ lib.optional cfg.skipTags "--skip-tags"
+            );
+          };
+          Install.WantedBy = [ "multi-user.target" ];
+        };
       };
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        EnvironmentFile = oauthEnvPath;
-        ExecStart = lib.concatStringsSep " " (
-          [
-            (lib.getExe cfg.package)
-            "--base=${lib.escapeShellArg basePolicyPath}"
-            "--desired=${lib.escapeShellArg desiredFile}"
-            "--tailnet=${lib.escapeShellArg cfg.tailnet}"
-          ]
-          ++ lib.optional cfg.dryRun "--dry-run"
-          ++ lib.optional cfg.skipTags "--skip-tags"
-        );
-      };
-    };
   };
 }

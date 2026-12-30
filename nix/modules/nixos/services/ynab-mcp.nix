@@ -24,20 +24,21 @@ in
 
     # same shape as hevy-mcp: on th host, loopback, no bearer token. th grant is read-only at ynab's
     # end, so even th tokens leaking would only leak reads
-    systemd.services.ynab-mcp = {
-      description = "read-only ynab mcp server 4 iris";
-      after = [ "network-online.target" ];
-      wants = [ "network-online.target" ];
-      before = [ "hermes-agent.service" ];
-      wantedBy = [ "multi-user.target" ];
-      environment = {
-        # also wat ynab_auth_finish checks a new grant against, so a code from some other account
-        # cant swap her budget out
-        YNAB_PLAN_ID = "ec9354a8-6402-409b-9b27-667d0c119ac3";
-        # has 2 match th oauth app, nd bootstrap.sh's default
-        YNAB_REDIRECT_URI = "urn:ietf:wg:oauth:2.0:oob";
+    systemd-nix.units."ynab-mcp.service" = {
+      Unit = {
+        Description = "read-only ynab mcp server 4 iris";
+        After = [ "network-online.target" ];
+        Wants = [ "network-online.target" ];
+        Before = [ "hermes-agent.service" ];
       };
-      serviceConfig = {
+      Service = {
+        Environment = {
+          # also wat ynab_auth_finish checks a new grant against, so a code from some other account
+          # cant swap her budget out
+          YNAB_PLAN_ID = "ec9354a8-6402-409b-9b27-667d0c119ac3";
+          # has 2 match th oauth app, nd bootstrap.sh's default
+          YNAB_REDIRECT_URI = "urn:ietf:wg:oauth:2.0:oob";
+        };
         ExecStart = "${lib.getExe pkgs.rv32ima.ynab-mcp} --host 127.0.0.1 --port ${toString port}";
         EnvironmentFile = config.rv32ima.secrets.templates."ynab-mcp/env".path;
         Restart = "on-failure";
@@ -47,12 +48,13 @@ in
         UMask = "0077";
         ProtectHome = true;
         PrivateDevices = true;
-        CapabilityBoundingSet = "";
+        CapabilityBoundingSet = [ ];
         RestrictAddressFamilies = [
           "AF_INET"
           "AF_INET6"
         ];
       };
+      Install.WantedBy = [ "multi-user.target" ];
     };
 
     services.hermes-agent.mcpServers.ynab = {

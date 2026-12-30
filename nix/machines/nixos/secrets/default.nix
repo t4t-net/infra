@@ -68,41 +68,54 @@ in
       "d ${snapshotDir} 0700 root root -"
     ];
 
-    systemd.services.openbao-raft-snapshot = {
-      description = "Snapshot OpenBao Raft storage for restic backup";
-      after = [
-        "openbao.service"
-        certCfg.readyTarget
-      ];
-      requires = [ "openbao.service" ];
-      environment = {
-        BAO_ADDR = "https://secrets.t4t.net";
-        BAO_CACERT = "${rootCA}";
-        HOME = "/tmp";
-      };
-      serviceConfig = {
-        Type = "oneshot";
-        UMask = "0077";
-        # uses its own dedicated `secrets` cert role (raft-snapshot only) rather than `fleet`
-        ExecStart = pkgs.writeShellScript "openbao-raft-snapshot" ''
-          set -euo pipefail
-          export BAO_TOKEN="$(${pkgs.openbao}/bin/bao login \
-            -method=cert \
-            -client-cert=${certCfg.certFile} \
-            -client-key=${certCfg.keyFile} \
-            -token-only \
-            name=${config.networking.hostName})"
-          ${pkgs.openbao}/bin/bao operator raft snapshot save ${snapshotDir}/raft.snap.tmp
-          ${pkgs.coreutils}/bin/mv ${snapshotDir}/raft.snap.tmp ${snapshotDir}/raft.snap
-        '';
-      };
-    };
+    systemd-nix =
+      { systemd, ... }:
+      {
+        units."openbao-raft-snapshot.service" = {
+          Unit = {
+            Description = "Snapshot OpenBao Raft storage for restic backup";
+            After = [
+              "openbao.service"
+              certCfg.readyTarget
+            ];
+            Requires = [ "openbao.service" ];
+          };
+          Service = {
+            Type = "oneshot";
+            UMask = "0077";
+            Environment = {
+              BAO_ADDR = "https://secrets.t4t.net";
+              BAO_CACERT = "${rootCA}";
+              HOME = "/tmp";
+            };
+            # uses its own dedicated `secrets` cert role (raft-snapshot only) rather than `fleet`
+            ExecStart = systemd.script {
+              inherit pkgs;
+              name = "openbao-raft-snapshot";
+              runtimeInputs = [ pkgs.openbao ];
+              text = ''
+                BAO_TOKEN="$(bao login \
+                  -method=cert \
+                  -client-cert=${certCfg.certFile} \
+                  -client-key=${certCfg.keyFile} \
+                  -token-only \
+                  name=${config.networking.hostName})"
+                export BAO_TOKEN
+                bao operator raft snapshot save ${snapshotDir}/raft.snap.tmp
+                mv ${snapshotDir}/raft.snap.tmp ${snapshotDir}/raft.snap
+              '';
+            };
+          };
+        };
 
-    systemd.services."restic-backups-openbao" = {
-      requires = [ "openbao-raft-snapshot.service" ];
-      after = [ "openbao-raft-snapshot.service" ];
-      serviceConfig.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
-    };
+        dropIns."restic-backups-openbao.service".raft = {
+          Unit = {
+            Requires = [ "openbao-raft-snapshot.service" ];
+            After = [ "openbao-raft-snapshot.service" ];
+          };
+          Service.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
+        };
+      };
 
     system.primaryUser = "ellie";
   };

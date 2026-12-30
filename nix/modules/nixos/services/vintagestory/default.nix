@@ -473,14 +473,8 @@ in
     gid = 989;
   };
 
-  systemd.sockets."vintagestory" = {
-    socketConfig = {
-      ListenFIFO = "/run/vintagestory.stdin";
-      Service = "vintagestory.service";
-    };
-  };
-
-  systemd.services."vintagestory" =
+  systemd-nix =
+    { systemd, ... }:
     let
       configJSON = pkgs.writeTextFile {
         name = "vintagestory-config.json";
@@ -488,35 +482,52 @@ in
       };
     in
     {
-      script = ''
-        rm /var/lib/vintagestory/serverconfig.json || true
-        # Yes, you can make changes to your serverconfig.json, but they'll get overwritten the next time
-        # you restart your server. So it's a futile affair. Make your changes through Nix or die <3
-        cp "${configJSON}" /var/lib/vintagestory/serverconfig.json
-        chmod 700 /var/lib/vintagestory/serverconfig.json
-        ${pkgs.rv32ima.vintagestory}/VintagestoryServer --dataPath /var/lib/vintagestory
-      '';
-      serviceConfig = {
-        Type = "simple";
-        Restart = "always";
-        UMask = "0002"; # Allow r/w for user & group, but not world
-        User = "vintagestory";
-        Sockets = "vintagestory.socket";
-        StandardInput = "socket";
-        StandardOutput = "journal";
-        StandardError = "journal";
+      units = {
+        "vintagestory.socket" = {
+          Unit.Description = "Vintage Story server stdin FIFO";
+          Socket = {
+            ListenFIFO = "/run/vintagestory.stdin";
+            Service = "vintagestory.service";
+          };
+        };
+
+        "vintagestory.service" = {
+          Unit = {
+            Description = "Vintage Story dedicated server";
+            Requires = [
+              "network.target"
+              "network-online.target"
+            ];
+            After = [
+              "network.target"
+              "network-online.target"
+            ];
+          };
+          Service = {
+            Type = "simple";
+            Restart = "always";
+            UMask = "0002"; # Allow r/w for user & group, but not world
+            User = "vintagestory";
+            Sockets = "vintagestory.socket";
+            StandardInput = "socket";
+            StandardOutput = "journal";
+            StandardError = "journal";
+            ExecStart = systemd.script {
+              inherit pkgs;
+              name = "vintagestory-start";
+              text = ''
+                rm -f /var/lib/vintagestory/serverconfig.json
+                # Yes, you can make changes to your serverconfig.json, but they'll get overwritten the next time
+                # you restart your server. So it's a futile affair. Make your changes through Nix or die <3
+                cp "${configJSON}" /var/lib/vintagestory/serverconfig.json
+                chmod 700 /var/lib/vintagestory/serverconfig.json
+                exec ${pkgs.rv32ima.vintagestory}/VintagestoryServer --dataPath /var/lib/vintagestory
+              '';
+            };
+          };
+          Install.WantedBy = [ "multi-user.target" ];
+        };
       };
-      requires = [
-        "network.target"
-        "network-online.target"
-      ];
-      after = [
-        "network.target"
-        "network-online.target"
-      ];
-      wantedBy = [
-        "multi-user.target"
-      ];
     };
 
   networking.firewall.allowedTCPPorts = [ 42420 ];

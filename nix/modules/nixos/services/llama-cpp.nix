@@ -27,23 +27,44 @@ in
     # ~111GB, so this only runs when started by hand. if it hung off llama-cpp, a deploy
     # would sit waiting on th download:
     #   systemctl start --no-block llama-model-fetch
-    systemd.services.llama-model-fetch = {
-      description = "fetch ${repo} ${quant}";
-      after = [ "network-online.target" ];
-      wants = [ "network-online.target" ];
-      onSuccess = [ "llama-cpp.service" ];
-      serviceConfig = {
-        Type = "oneshot";
-        TimeoutStartSec = "infinity";
+    systemd-nix =
+      { systemd, ... }:
+      {
+        units."llama-model-fetch.service" = {
+          Unit = {
+            Description = "fetch ${repo} ${quant}";
+            After = [ "network-online.target" ];
+            Wants = [ "network-online.target" ];
+            OnSuccess = [ "llama-cpp.service" ];
+          };
+          Service = {
+            Type = "oneshot";
+            TimeoutStartSec = "infinity";
+            ExecStart = systemd.script {
+              inherit pkgs;
+              name = "llama-model-fetch";
+              runtimeInputs = [ pkgs.python3Packages.huggingface-hub ];
+              text = ''
+                hf download ${repo} \
+                  --revision ${revision} \
+                  --include "${quant}/*" \
+                  --local-dir ${modelDir}
+                touch ${fetchedMarker}
+              '';
+            };
+          };
+        };
+
+        dropIns."llama-cpp.service".t4t = {
+          Unit.ConditionPathExists = fetchedMarker;
+          Service = {
+            # DynamicUser cant read root-owned secret files, so systemd hands it over
+            LoadCredential = "api-key:${config.rv32ima.secrets.templates."llama-cpp/api-key".path}";
+            # th mesa shader cache needs somewhere writable, HOME doesnt exist w DynamicUser
+            Environment.XDG_CACHE_HOME = "/var/cache/llama-cpp";
+          };
+        };
       };
-      script = ''
-        ${lib.getExe' pkgs.python3Packages.huggingface-hub "hf"} download ${repo} \
-          --revision ${revision} \
-          --include "${quant}/*" \
-          --local-dir ${modelDir}
-        touch ${fetchedMarker}
-      '';
-    };
 
     rv32ima.secrets.templates."llama-cpp/api-key" = {
       contents = ''{{- with secret "kv/data/${config.networking.fqdn}/llama-cpp" -}}{{ .Data.data.api_key }}{{- end -}}'';
@@ -89,14 +110,6 @@ in
         # higher efforts spend so long thinking at 23 tok/s that replies come back empty
         ''{"reasoning_effort":"low"}''
       ];
-    };
-
-    systemd.services.llama-cpp = {
-      unitConfig.ConditionPathExists = fetchedMarker;
-      # DynamicUser cant read root-owned secret files, so systemd hands it over
-      serviceConfig.LoadCredential = "api-key:${config.rv32ima.secrets.templates."llama-cpp/api-key".path}";
-      # th mesa shader cache needs somewhere writable, HOME doesnt exist w DynamicUser
-      environment.XDG_CACHE_HOME = "/var/cache/llama-cpp";
     };
   };
 }

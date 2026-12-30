@@ -69,7 +69,7 @@ let
     UMask = "0077";
     ProtectHome = true;
     PrivateDevices = true;
-    CapabilityBoundingSet = "";
+    CapabilityBoundingSet = [ ];
     RestrictAddressFamilies = [
       "AF_INET"
       "AF_INET6"
@@ -77,17 +77,19 @@ let
   };
 
   job = description: commands: {
-    inherit description;
-    after = [ "network-online.target" ];
-    wants = [ "network-online.target" ];
-    environment = {
-      # progress lines otherwise sit in python's buffer until exit nd th journal looks frozen
-      PYTHONUNBUFFERED = "1";
-      # client db2 tables come off blizzard's CDN; ~300mb of archive indexes th first time, reused after
-      FOREVER_AH_CDN_CACHE = "${state}/cdn-cache";
+    Unit = {
+      Description = description;
+      After = [ "network-online.target" ];
+      Wants = [ "network-online.target" ];
     };
-    serviceConfig = sandbox // {
+    Service = sandbox // {
       Type = "oneshot";
+      Environment = {
+        # progress lines otherwise sit in python's buffer until exit nd th journal looks frozen
+        PYTHONUNBUFFERED = "1";
+        # client db2 tables come off blizzard's CDN; ~300mb of archive indexes th first time, reused after
+        FOREVER_AH_CDN_CACHE = "${state}/cdn-cache";
+      };
       ExecStart = map (c: "${forever-ah} ${c}") commands;
       EnvironmentFile = config.rv32ima.secrets.templates."forever-ah/env".path;
     };
@@ -110,62 +112,86 @@ in
       contents = ''{{- with secret "kv/data/${config.networking.fqdn}/forever-ah" -}}{{ .Data.data.discord_webhook }}{{- end -}}'';
     };
 
-    # each scrape rewrites data.json, so th page is never more than an hour behind blizz, then
-    # pings discord about any flip tht just opened
-    systemd.services.forever-ah-scrape = lib.recursiveUpdate (job "snapshot every wow forever auction house" [
-      "scrape"
-      "export --out ${www}/data.json"
-      "alert --data ${www}/data.json --state ${state}/alert-state.json --webhook-file %d/discord-webhook --site https://forever-gold.tail09d5b.ts.net/"
-    ]) {
-      # th dynamic user cant read a root-owned secret file, so systemd hands this unit its own copy
-      serviceConfig.LoadCredential = [ "discord-webhook:${config.rv32ima.secrets.templates."forever-ah/discord-webhook".path}" ];
-    };
-    # ~4k static api calls 4 all eight professions plus SkillLineAbility off th CDN 4 spell ids nd
-    # skill ranges. recipes barely change so weekly is plenty.
-    # th site's craft tables come from these, so kick it by hand on a fresh db
-    # quests: questie's forever db (~4mb of lua off github) + every quest's rewards from th api (~7k calls)
-    systemd.services.forever-ah-recipes = job "cache wow forever recipes nd quests" [
-      "recipes"
-      "quests"
-    ];
+    systemd-nix =
+      { systemd, ... }:
+      {
+        units = {
+          # each scrape rewrites data.json, so th page is never more than an hour behind blizz, then
+          # pings discord about any flip tht just opened
+          "forever-ah-scrape.service" = lib.recursiveUpdate (job "snapshot every wow forever auction house" [
+            "scrape"
+            "export --out ${www}/data.json"
+            "alert --data ${www}/data.json --state ${state}/alert-state.json --webhook-file %d/discord-webhook --site https://forever-gold.tail09d5b.ts.net/"
+          ]) {
+            # th dynamic user cant read a root-owned secret file, so systemd hands this unit its own copy
+            Service.LoadCredential = [
+              "discord-webhook:${config.rv32ima.secrets.templates."forever-ah/discord-webhook".path}"
+            ];
+          };
+          # ~4k static api calls 4 all eight professions plus SkillLineAbility off th CDN 4 spell ids nd
+          # skill ranges. recipes barely change so weekly is plenty.
+          # th site's craft tables come from these, so kick it by hand on a fresh db
+          # quests: questie's forever db (~4mb of lua off github) + every quest's rewards from th api (~7k calls)
+          "forever-ah-recipes.service" = job "cache wow forever recipes nd quests" [
+            "recipes"
+            "quests"
+          ];
 
-    # blizz's us forever dumps carry Last-Modified ~:22:43 every hour (17:22:43, 18:22:43, 19:22:43 on
-    # 2026-11-11; it was ~:13 on 11-09). at :20 we fetched 3 min early nd always got th PREVIOUS hour's dump, so
-    # th site ran an hour stale: a rerun at 21:02 got 20:22:44 where th 20:20 run got 19:22:43. :30 leaves margin
-    systemd.timers.forever-ah-scrape = {
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnCalendar = "*-*-* *:30:00";
-        RandomizedDelaySec = "2m";
-        Persistent = true;
-      };
-    };
-    systemd.timers.forever-ah-recipes = {
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnCalendar = "weekly";
-        RandomizedDelaySec = "1h";
-        Persistent = true;
-      };
-    };
+          # blizz's us forever dumps carry Last-Modified ~:22:43 every hour (17:22:43, 18:22:43, 19:22:43 on
+          # 2026-11-11; it was ~:13 on 11-09). at :20 we fetched 3 min early nd always got th PREVIOUS hour's dump, so
+          # th site ran an hour stale: a rerun at 21:02 got 20:22:44 where th 20:20 run got 19:22:43. :30 leaves margin
+          "forever-ah-scrape.timer" = {
+            Unit.Description = "Hourly WoW Forever auction house scrape";
+            Timer = {
+              OnCalendar = "*-*-* *:30:00";
+              RandomizedDelaySec = "2m";
+              Persistent = true;
+            };
+            Install.WantedBy = [ "timers.target" ];
+          };
+          "forever-ah-recipes.timer" = {
+            Unit.Description = "Weekly WoW Forever recipe and quest cache refresh";
+            Timer = {
+              OnCalendar = "weekly";
+              RandomizedDelaySec = "1h";
+              Persistent = true;
+            };
+            Install.WantedBy = [ "timers.target" ];
+          };
 
-    # th gold meta page, loopback only; tailscale serve is th way in
-    systemd.services.forever-gold = {
-      description = "wow forever gold meta site";
-      wantedBy = [ "multi-user.target" ];
-      serviceConfig = sandbox // {
-        # th site comes from th store, data.json from th hourly export. naming th site's store path here
-        # means a new build restarts this unit on switch, so code changes go live without waiting 4 :30
-        ExecStartPre = pkgs.writeShellScript "forever-gold-site" ''
-          set -euo pipefail
-          mkdir -p ${www}
-          rm -rf ${www}/assets ${www}/index.html ${www}/nyan.gif
-          cp -rT --no-preserve=mode ${pkgs.rv32ima.forever-ah-site} ${www}
-        '';
-        ExecStart = "${lib.getExe pkgs.static-web-server} --config-file ${swsConfig}";
-        Restart = "on-failure";
+          # th gold meta page, loopback only; tailscale serve is th way in
+          "forever-gold.service" = {
+            Unit.Description = "wow forever gold meta site";
+            Service = sandbox // {
+              # th site comes from th store, data.json from th hourly export. naming th site's store path here
+              # means a new build restarts this unit on switch, so code changes go live without waiting 4 :30
+              ExecStartPre = systemd.script {
+                inherit pkgs;
+                name = "forever-gold-site";
+                text = ''
+                  mkdir -p ${www}
+                  rm -rf ${www}/assets ${www}/index.html ${www}/nyan.gif
+                  cp -rT --no-preserve=mode ${pkgs.rv32ima.forever-ah-site} ${www}
+                '';
+              };
+              ExecStart = "${lib.getExe pkgs.static-web-server} --config-file ${swsConfig}";
+              Restart = "on-failure";
+            };
+            Install.WantedBy = [ "multi-user.target" ];
+          };
+
+          # a fresh upload gets imported nd th site re-exported right away, so "live" on th page means live
+          "forever-ah-addon-import.path" = {
+            Unit.Description = "Watch ForeverScan.lua uploads";
+            Path.PathChanged = "${inbox}/ForeverScan.lua";
+            Install.WantedBy = [ "paths.target" ];
+          };
+          "forever-ah-addon-import.service" = job "import th ForeverScan addon's dumps nd watch polls" [
+            "addon-import ${inbox}/ForeverScan.lua --house 111 --neutral-house 117"
+            "export --out ${www}/data.json"
+          ];
+        };
       };
-    };
     rv32ima.machine.tailscale.services.forever-gold = {
       inherit port;
     };
@@ -184,16 +210,6 @@ in
     };
     users.groups.forever-ingest = { };
     systemd.tmpfiles.rules = [ "d ${inbox} 0755 forever-ingest forever-ingest -" ];
-
-    # a fresh upload gets imported nd th site re-exported right away, so "live" on th page means live
-    systemd.paths.forever-ah-addon-import = {
-      wantedBy = [ "paths.target" ];
-      pathConfig.PathChanged = "${inbox}/ForeverScan.lua";
-    };
-    systemd.services.forever-ah-addon-import = job "import th ForeverScan addon's dumps nd watch polls" [
-      "addon-import ${inbox}/ForeverScan.lua --house 111 --neutral-house 117"
-      "export --out ${www}/data.json"
-    ];
 
     # 4 poking at it over ssh: FOREVER_AH_DB is already set, so just `forever-ah analyze`
     environment.systemPackages = [ pkgs.rv32ima.forever-ah ];

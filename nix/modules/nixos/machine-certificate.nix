@@ -243,32 +243,38 @@ in
           HostCertificate ${sshHostKeyPath}-cert.pub
         '';
 
-        systemd.targets.certd-certificates-valid = {
-          description = "Machine certificates managed by certd are present and valid";
-          after = [ "certd.service" ];
-        };
+        systemd-nix.units = {
+          "certd-certificates-valid.target" = {
+            Unit = {
+              Description = "Machine certificates managed by certd are present and valid";
+              After = [ "certd.service" ];
+            };
+          };
 
-        systemd.services.certd = {
-          description = "Machine X.509 and SSH host certificate daemon";
-          wantedBy = [ "multi-user.target" ];
-          after = [
-            "network-online.target"
-            "tailscaled.service"
-            "step-ca.service"
-          ];
-          wants = [
-            "network-online.target"
-            "tailscaled.service"
-          ];
-          restartTriggers = [ configFile ];
-          serviceConfig = {
-            Type = "notify";
-            NotifyAccess = "main";
-            ExecStart = "${lib.getExe cfg.package} --config=${configFile} --systemctl=${pkgs.systemd}/bin/systemctl";
-            ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
-            Restart = "always";
-            RestartSec = "5s";
-            UMask = "0027";
+          "certd.service" = {
+            Unit = {
+              Description = "Machine X.509 and SSH host certificate daemon";
+              After = [
+                "network-online.target"
+                "tailscaled.service"
+                "step-ca.service"
+              ];
+              Wants = [
+                "network-online.target"
+                "tailscaled.service"
+              ];
+              X-Restart-Triggers = "${configFile}";
+            };
+            Service = {
+              Type = "notify";
+              NotifyAccess = "main";
+              ExecStart = "${lib.getExe cfg.package} --config=${configFile} --systemctl=${pkgs.systemd}/bin/systemctl";
+              ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
+              Restart = "always";
+              RestartSec = "5s";
+              UMask = "0027";
+            };
+            Install.WantedBy = [ "multi-user.target" ];
           };
         };
   };

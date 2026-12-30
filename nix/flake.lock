@@ -875,6 +875,7 @@
         "pawsoul": "pawsoul",
         "rex": "rex",
         "rust-overlay": "rust-overlay_2",
+        "systemd-nix": "systemd-nix",
         "vscode-server": "vscode-server",
         "zig2nix": "zig2nix",
         "zls": "zls"
@@ -935,6 +936,26 @@
       "original": {
         "type": "git",
         "url": "https://spectrum-os.org/git/spectrum"
+      }
+    },
+    "systemd-nix": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798558908,
+        "narHash": "sha256-9fFMrtxwU289Qez8Znb8Q0HgMAw9zm1g9aw5I1QRKH8=",
+        "owner": "lucperkins",
+        "repo": "systemd.nix",
+        "rev": "076b3ae9f60aa9611f316da152dc5d6535fedc27",
+        "type": "github"
+      },
+      "original": {
+        "owner": "lucperkins",
+        "repo": "systemd.nix",
+        "type": "github"
       }
     },
     "systems": {

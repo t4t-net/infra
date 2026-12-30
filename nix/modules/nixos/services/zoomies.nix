@@ -153,91 +153,103 @@ in
     # happens client side w th key in store_uri) nd indirect gc roots all work 4 plain users.
     # trusted wud make a bug in zoomies root on th box, hydra-queue-runner only needs it 4 its own
     # remote builder protocol
-    systemd.services.zoomies = {
-      description = "build infra's main nd publish it 4 th fleet";
-      wants = [ "network-online.target" ];
-      after = [ "network-online.target" ];
-      # a deploy of psychoboost itself shudnt kill a run halfway thru its builds. th next tick
-      # picks up th new unit
-      restartIfChanged = false;
-      path = [
-        config.nix.package
-        pkgs.git
-        pkgs.fix
-      ];
-      environment = {
-        # progress lines otherwise sit in python's buffer until exit nd th journal looks frozen
-        PYTHONUNBUFFERED = "1";
-        XDG_CACHE_HOME = "/var/cache/zoomies";
-      };
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStartPre = ensurePublic;
-        ExecStart = "${lib.getExe cfg.package} run --config ${configFile}";
-        # AWS_* 4 th s3 store
-        EnvironmentFile = config.rv32ima.secrets.templates."zoomies/r2".path;
-        User = "zoomies";
-        Group = "zoomies";
-        # th flake fetcher cache. fine 2 lose on reboot
-        CacheDirectory = "zoomies";
-        # group read 4 th web server (via public/'s setgid group), nothing 4 anyone else
-        UMask = "0027";
+    systemd-nix.units = {
+      "zoomies.service" = {
+        Unit = {
+          Description = "build infra's main nd publish it 4 th fleet";
+          Wants = [ "network-online.target" ];
+          After = [ "network-online.target" ];
+        };
+        Service = {
+          Type = "oneshot";
+          # a deploy of psychoboost itself shudnt kill a run halfway thru its builds. th next tick
+          # picks up th new unit
+          X-RestartIfChanged = false;
+          ExecStartPre = "${ensurePublic}";
+          ExecStart = "${lib.getExe cfg.package} run --config ${configFile}";
+          # AWS_* 4 th s3 store
+          EnvironmentFile = config.rv32ima.secrets.templates."zoomies/r2".path;
+          Environment = {
+            PATH = lib.makeBinPath [
+              config.nix.package
+              pkgs.git
+              pkgs.fix
+              pkgs.coreutils
+              pkgs.findutils
+              pkgs.gnugrep
+              pkgs.gnused
+              pkgs.gnutar
+              pkgs.gzip
+              pkgs.openssh
+            ];
+            # progress lines otherwise sit in python's buffer until exit nd th journal looks frozen
+            PYTHONUNBUFFERED = "1";
+            XDG_CACHE_HOME = "/var/cache/zoomies";
+          };
+          User = "zoomies";
+          Group = "zoomies";
+          # th flake fetcher cache. fine 2 lose on reboot
+          CacheDirectory = "zoomies";
+          # group read 4 th web server (via public/'s setgid group), nothing 4 anyone else
+          UMask = "0027";
 
-        # /nix stays reachable (ProtectSystem=full leaves it alone) cuz everything goes thru th
-        # daemon socket, nd no PrivateNetwork cuz of github nd R2
-        ProtectSystem = "full";
-        ProtectHome = true;
-        PrivateTmp = true;
-        PrivateDevices = true;
-        NoNewPrivileges = true;
-        CapabilityBoundingSet = "";
-        ProtectKernelTunables = true;
-        ProtectKernelModules = true;
-        ProtectKernelLogs = true;
-        ProtectControlGroups = true;
-        ProtectClock = true;
-        ProtectHostname = true;
-        RestrictSUIDSGID = true;
-        RestrictRealtime = true;
-        RestrictNamespaces = true;
-        LockPersonality = true;
-        SystemCallArchitectures = "native";
-        RestrictAddressFamilies = [
-          "AF_UNIX"
-          "AF_INET"
-          "AF_INET6"
-        ];
+          # /nix stays reachable (ProtectSystem=full leaves it alone) cuz everything goes thru th
+          # daemon socket, nd no PrivateNetwork cuz of github nd R2
+          ProtectSystem = "full";
+          ProtectHome = true;
+          PrivateTmp = true;
+          PrivateDevices = true;
+          NoNewPrivileges = true;
+          CapabilityBoundingSet = [ ];
+          ProtectKernelTunables = true;
+          ProtectKernelModules = true;
+          ProtectKernelLogs = true;
+          ProtectControlGroups = true;
+          ProtectClock = true;
+          ProtectHostname = true;
+          RestrictSUIDSGID = true;
+          RestrictRealtime = true;
+          RestrictNamespaces = true;
+          LockPersonality = true;
+          SystemCallArchitectures = "native";
+          RestrictAddressFamilies = [
+            "AF_UNIX"
+            "AF_INET"
+            "AF_INET6"
+          ];
+        };
       };
-    };
 
-    # inactive nd not active: a build can take way longer than 2 min, nd this way th next poll is
-    # always a full interval after th last run ended instead of piling up behind it
-    systemd.timers.zoomies = {
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnBootSec = "2min";
-        OnUnitInactiveSec = cfg.interval;
+      # inactive nd not active: a build can take way longer than 2 min, nd this way th next poll is
+      # always a full interval after th last run ended instead of piling up behind it
+      "zoomies.timer" = {
+        Unit.Description = "Periodic zoomies CI build trigger";
+        Timer = {
+          OnBootSec = "2min";
+          OnUnitInactiveSec = cfg.interval;
+        };
+        Install.WantedBy = [ "timers.target" ];
       };
-    };
 
-    # only public/ is served, as plain static files. loopback only; tailscale serve is th way in.
-    # sws nd not nginx: enabling nginx on a box moves its acme http-01 listener (machine-certificate)
-    systemd.services.zoomies-web = {
-      description = "serve zoomies' public dir";
-      wantedBy = [ "multi-user.target" ];
-      serviceConfig = {
-        ExecStartPre = ensurePublic;
-        ExecStart = "${lib.getExe pkgs.static-web-server} --config-file ${swsConfig}";
-        Restart = "on-failure";
-        DynamicUser = true;
-        SupplementaryGroups = [ publicGroup ];
-        ProtectHome = true;
-        PrivateDevices = true;
-        CapabilityBoundingSet = "";
-        RestrictAddressFamilies = [
-          "AF_INET"
-          "AF_INET6"
-        ];
+      # only public/ is served, as plain static files. loopback only; tailscale serve is th way in.
+      # sws nd not nginx: enabling nginx on a box moves its acme http-01 listener (machine-certificate)
+      "zoomies-web.service" = {
+        Unit.Description = "serve zoomies' public dir";
+        Service = {
+          ExecStartPre = "${ensurePublic}";
+          ExecStart = "${lib.getExe pkgs.static-web-server} --config-file ${swsConfig}";
+          Restart = "on-failure";
+          DynamicUser = true;
+          SupplementaryGroups = [ publicGroup ];
+          ProtectHome = true;
+          PrivateDevices = true;
+          CapabilityBoundingSet = [ ];
+          RestrictAddressFamilies = [
+            "AF_INET"
+            "AF_INET6"
+          ];
+        };
+        Install.WantedBy = [ "multi-user.target" ];
       };
     };
 

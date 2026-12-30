@@ -155,51 +155,67 @@
     services.tailscale.extraSetFlags = [ "--accept-routes" ];
     networking.firewall.trustedInterfaces = [ "tailscale0" ];
 
-    systemd.services = lib.concatMapAttrs (
-      _:
+    systemd-nix =
+      { systemd, ... }:
       {
-        name,
-        tag,
-        targetUnit,
-        listenTypes,
-        # Ignore the port argument we get
-        ...
-      }:
-      builtins.listToAttrs (
-        map (
-          x:
-          lib.nameValuePair "${name}-serve-${toString x.targetPort}" {
-            wantedBy = [
-              "multi-user.target"
-              targetUnit
-            ];
-            after = [
-              targetUnit
-              "tailscaled.service"
-            ];
-            wants = [
-              "tailscaled.service"
-            ];
-            unitConfig = {
-              BindsTo = [ targetUnit ];
-            };
-            path = [
-              config.services.tailscale.package
-            ];
-            serviceConfig = {
-              RemainAfterExit = "yes";
-              Type = "oneshot";
-              ExecStart = pkgs.writeShellScript "${name}-serve" ''
-                tailscale wait
-                ${pkgs.flock}/bin/flock /tmp/tailscale-serve.lock -c "tailscale serve --service=svc:${tag} --${x.type}=${toString x.port} ${builtins.toString x.targetPort}"
-              '';
-              ExecStop = pkgs.writeShellScript "${name}-serve-clear" ''
-                ${pkgs.flock}/bin/flock /tmp/tailscale-serve.lock -c "tailscale serve --service=svc:${tag} --${x.type}=${toString x.port} off"
-              '';
-            };
-          }
-        ) listenTypes
-      )
-    ) config.rv32ima.machine.tailscale.services;
+        units = lib.concatMapAttrs (
+          _:
+          {
+            name,
+            tag,
+            targetUnit,
+            listenTypes,
+            # Ignore the port argument we get
+            ...
+          }:
+          builtins.listToAttrs (
+            map (
+              x:
+              lib.nameValuePair "${name}-serve-${toString x.targetPort}.service" {
+                Unit = {
+                  Description = "Expose ${name} (${toString x.targetPort}) via Tailscale Serve";
+                  After = [
+                    targetUnit
+                    "tailscaled.service"
+                  ];
+                  Wants = [ "tailscaled.service" ];
+                  BindsTo = [ targetUnit ];
+                };
+                Service = {
+                  Type = "oneshot";
+                  RemainAfterExit = true;
+                  ExecStart = systemd.script {
+                    inherit pkgs;
+                    name = "${name}-serve";
+                    runtimeInputs = [
+                      config.services.tailscale.package
+                      pkgs.flock
+                    ];
+                    text = ''
+                      tailscale wait
+                      flock /tmp/tailscale-serve.lock -c "tailscale serve --service=svc:${tag} --${x.type}=${toString x.port} ${builtins.toString x.targetPort}"
+                    '';
+                  };
+                  ExecStop = systemd.script {
+                    inherit pkgs;
+                    name = "${name}-serve-clear";
+                    runtimeInputs = [
+                      config.services.tailscale.package
+                      pkgs.flock
+                    ];
+                    text = ''
+                      flock /tmp/tailscale-serve.lock -c "tailscale serve --service=svc:${tag} --${x.type}=${toString x.port} off"
+                    '';
+                  };
+                };
+                Install.WantedBy = [
+                  "multi-user.target"
+                  targetUnit
+                ];
+              }
+            ) listenTypes
+          )
+        ) config.rv32ima.machine.tailscale.services;
+      };
   };
 }

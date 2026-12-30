@@ -153,9 +153,9 @@
       };
     };
 
-    systemd.services.samba-smbd = {
-      after = [ "tailscaled.service" ];
-      wants = [ "tailscaled.service" ];
+    systemd-nix.dropIns."samba-smbd.service".tailscale.Unit = {
+      After = [ "tailscaled.service" ];
+      Wants = [ "tailscaled.service" ];
     };
 
     rv32ima.machine.backup = {

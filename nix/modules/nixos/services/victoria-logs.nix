@@ -34,18 +34,19 @@ in
     };
 
     # write-only vmauth gate exposed over tailscale0 (:9427 stays firewalled off public eth0)
-    systemd.services.vmauth-vlogs-ingest = {
-      description = "VictoriaLogs write-only ingest proxy (vmauth)";
-      after = [ "victorialogs.service" ];
-      wants = [ "victorialogs.service" ];
-      wantedBy = [ "multi-user.target" ];
-      serviceConfig = {
+    systemd-nix.units."vmauth-vlogs-ingest.service" = {
+      Unit = {
+        Description = "VictoriaLogs write-only ingest proxy (vmauth)";
+        After = [ "victorialogs.service" ];
+        Wants = [ "victorialogs.service" ];
+      };
+      Service = {
         ExecStart = "${pkgs.victoriametrics}/bin/vmauth -httpListenAddr=:9427 -httpInternalListenAddr=127.0.0.1:9426 -auth.config=${vmauthIngestConfig}";
         DynamicUser = true;
         Restart = "always";
         RestartSec = "2s";
         NoNewPrivileges = true;
-        CapabilityBoundingSet = "";
+        CapabilityBoundingSet = [ ];
         PrivateTmp = true;
         PrivateDevices = true;
         ProtectSystem = "strict";
@@ -60,6 +61,7 @@ in
         RestrictNamespaces = true;
         LockPersonality = true;
       };
+      Install.WantedBy = [ "multi-user.target" ];
     };
 
     # monitoring ships its own journald straight over loopback

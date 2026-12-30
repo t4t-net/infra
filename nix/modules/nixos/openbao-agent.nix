@@ -245,49 +245,51 @@ in
           "d ${secretsDir} 0711 root root -"
         ];
 
-        systemd.services.openbao-agent = {
-          description = "OpenBao Agent (persisted secret renderer)";
-          wantedBy =
-            if cfg.authMethod == "cert" then
-              [ readyTarget ]
-            else
-              [ "multi-user.target" ];
-          after = [
-            "network-online.target"
-            "tailscaled.service"
-          ]
-          ++ lib.optionals (cfg.authMethod == "cert") [
-            "certd.service"
-            readyTarget
-          ];
-          wants = [
-            "network-online.target"
-            "tailscaled.service"
-          ]
-          ++ lib.optional (cfg.authMethod == "cert") "certd.service";
-          unitConfig = lib.mkIf (cfg.authMethod == "cert") {
+        systemd-nix.units."openbao-agent.service" = {
+          Unit = {
+            Description = "OpenBao Agent (persisted secret renderer)";
+            After = [
+              "network-online.target"
+              "tailscaled.service"
+            ]
+            ++ lib.optionals (cfg.authMethod == "cert") [
+              "certd.service"
+              readyTarget
+            ];
+            Wants = [
+              "network-online.target"
+              "tailscaled.service"
+            ]
+            ++ lib.optional (cfg.authMethod == "cert") "certd.service";
+            X-Restart-Triggers = "${agentConfigFile}";
+          }
+          // lib.optionalAttrs (cfg.authMethod == "cert") {
             ConditionPathExists = [
               certFile
               keyFile
             ];
           };
-          path = [
-            pkgs.bash
-            pkgs.coreutils
-          ];
-          environment = {
-            HOME = cfg.stateDir;
-          }
-          // lib.optionalAttrs (cfg.proxy != null) {
-            HTTPS_PROXY = cfg.proxy;
-          };
-          restartTriggers = [ agentConfigFile ];
-          serviceConfig = {
+          Service = {
+            Environment = {
+              HOME = cfg.stateDir;
+              PATH = lib.makeBinPath [
+                pkgs.bash
+                pkgs.coreutils
+              ];
+            }
+            // lib.optionalAttrs (cfg.proxy != null) {
+              HTTPS_PROXY = cfg.proxy;
+            };
             ExecStart = "${pkgs.openbao}/bin/bao agent -config=${agentConfigFile}";
             Restart = "always";
             RestartSec = "10s";
             UMask = "0077";
           };
+          Install.WantedBy =
+            if cfg.authMethod == "cert" then
+              [ readyTarget ]
+            else
+              [ "multi-user.target" ];
         };
   };
 }

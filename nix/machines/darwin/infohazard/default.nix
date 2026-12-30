@@ -36,6 +36,11 @@
 
     nix.distributedBuilds = true;
     nix.settings.max-jobs = 10;
+    # scoped 2 infohazard only: github actions signs luna-sandbox-guest w this key,
+    # never trusted by th colo/cloud fleet
+    nix.settings.trusted-public-keys = [
+      "cache.t4t.net-luna-sandbox-1:oq2Im28mKFI7uiMhHJQOlj7U25RJmHsKSVBSVdvoqHI="
+    ];
     nix.buildMachines = [
       (self.lib.machineAsBuilder "peer2peer")
       (self.lib.machineAsBuilder "psychoboost")

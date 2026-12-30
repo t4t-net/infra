@@ -127,6 +127,7 @@
       {
         systems = [
           "x86_64-linux"
+          "aarch64-linux"
           "aarch64-darwin"
         ];
 
@@ -396,6 +397,22 @@
             }
             // pkgs.lib.optionalAttrs (system == "aarch64-darwin") {
               inherit (pkgs.rv32ima) luna-vm;
+            }
+            // pkgs.lib.optionalAttrs (system == "aarch64-linux") {
+              # every aarch64-linux drv microvm.runner.vfkit references, so CI can build + cache
+              # luna-sandbox on native arm64 without needing a darwin host 4 th vfkit wrapper
+              luna-sandbox-guest =
+                let
+                  cfg = self.nixosConfigurations.luna-sandbox.config;
+                  guestPkgs = self.nixosConfigurations.luna-sandbox.pkgs;
+                in
+                pkgs.linkFarm "luna-sandbox-guest" {
+                  kernel = cfg.system.build.kernel;
+                  initrd = cfg.system.build.initialRamdisk;
+                  toplevel = cfg.system.build.toplevel;
+                  closure-info = guestPkgs.closureInfo { rootPaths = [ cfg.system.build.toplevel ]; };
+                  store-disk = cfg.microvm.storeDisk;
+                };
             };
 
             devShells.default = pkgs.rv32ima.shell;

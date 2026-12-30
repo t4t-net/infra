@@ -112,6 +112,7 @@ class TestMicrovmTsAuthkey(unittest.TestCase):
         self.assertEqual(len(FakeTailscaleHandler.requests_seen), 2)
         create = FakeTailscaleHandler.requests_seen[1]
         self.assertEqual(create["auth"], "Bearer tok-xyz")
+        self.assertEqual(create["payload"]["description"], "microvm-peer2peer-canary")
         self.assertEqual(create["payload"]["expirySeconds"], 180)
         self.assertEqual(
             create["payload"]["capabilities"]["devices"]["create"],

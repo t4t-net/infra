@@ -44,6 +44,9 @@ writers.writePython3Bin "luna-vm"
     ICM_GUEST_SOCK = "/run/luna-icm/server.sock"
     ICM_GUEST_PROXY = "/run/current-system/sw/bin/luna-icm-mcp"
     METRICS_GUEST_SOCK = "/run/luna-metrics/vm.sock"
+    VOICE_REMINDER_GUEST = "/run/current-system/sw/bin/luna-voice-reminder"
+    VOICE_LINT_GUEST = "/run/current-system/sw/bin/luna-voice-lint"
+    VOICE_AGY_GUEST = "/run/current-system/sw/bin/luna-voice-agy"
     # non-login ssh shells skip /etc/profile nd shellInit, so load host-staged env + /usr/bin (needed by agy _EXEBOX)
     ENV_PREFIX = '[ -r /run/luna-meta/env ] && . /run/luna-meta/env; export PATH="$PATH:/usr/bin:/bin"; '
 
@@ -528,6 +531,34 @@ writers.writePython3Bin "luna-vm"
       if [ -r /etc/luna-sandbox/rex-inbox-skill.md ]; then
         mkdir -p ~/.gemini/config/skills/rex-inbox
         cp -f /etc/luna-sandbox/rex-inbox-skill.md ~/.gemini/config/skills/rex-inbox/SKILL.md
+      fi
+      # wire guest voice hooks 4 agy nd claude code (replaces any copied macos store path, keeps herdr + rex-inbox intact)
+      voice_agy=""" + shlex.quote(VOICE_AGY_GUEST) + r"""
+      if [ -x "$voice_agy" ]; then
+        agy_hooks="$HOME/.gemini/config/hooks.json"
+        existing=$(cat "$agy_hooks" 2>/dev/null || echo "{}")
+        [ -n "$existing" ] || existing="{}"
+        printf '%s\n' "$existing" | jq --arg cmd "$voice_agy" \
+          '. + { "luna-voice": { PreInvocation: [{ type: "command", command: $cmd, timeout: 10 }] } }' \
+          > "$agy_hooks.tmp" && mv -f "$agy_hooks.tmp" "$agy_hooks"
+      fi
+      voice_reminder=""" + shlex.quote(VOICE_REMINDER_GUEST) + r"""
+      voice_lint=""" + shlex.quote(VOICE_LINT_GUEST) + r"""
+      if [ -x "$voice_reminder" ] && [ -x "$voice_lint" ]; then
+        claude_settings="$HOME/.claude/settings.json"
+        existing=$(cat "$claude_settings" 2>/dev/null || echo "{}")
+        [ -n "$existing" ] || existing="{}"
+        printf '%s\n' "$existing" | jq --arg rem "$voice_reminder" --arg lint "$voice_lint" '
+          .hooks = ((.hooks // {})
+            | .UserPromptSubmit = (
+                [(.UserPromptSubmit // [])[] | select(((.hooks // []) | any((.command // "") | contains("luna-voice-reminder"))) | not)]
+                + [{ hooks: [{ type: "command", command: $rem, timeout: 5 }] }]
+              )
+            | .Stop = (
+                [(.Stop // [])[] | select(((.hooks // []) | any((.command // "") | contains("luna-voice-lint"))) | not)]
+                + [{ hooks: [{ type: "command", command: $lint, async: true }] }]
+              )
+          )' > "$claude_settings.tmp" && mv -f "$claude_settings.tmp" "$claude_settings"
       fi
       export PATH="$PATH:/usr/bin:/bin"
     """

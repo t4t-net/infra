@@ -45,6 +45,17 @@ in
           path = "/var/lib/openbao";
           node_id = "${config.networking.hostName}";
         };
+
+        audit = [
+          {
+            file.stdout = {
+              description = "Write structured audit logs to stdout (journald)";
+              options = {
+                file_path = "stdout";
+              };
+            };
+          }
+        ];
       };
     };
 

@@ -129,7 +129,7 @@
     rv32ima.secrets.enable = true;
 
     rv32ima.secrets.templates."cratehound/bandcamp-identity-cookie" = {
-      contents = ''{{- with secret "kv/data/peer2peer/cratehound" -}}{{ .Data.data.bandcamp_identity_cookie }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/cratehound" -}}{{ .Data.data.bandcamp_identity_cookie }}{{- end -}}'';
       owner = "lidarr";
       group = "lidarr";
       restartUnits = [ "cratehound.service" ];
@@ -221,7 +221,7 @@
     };
 
     rv32ima.secrets.templates."msmtp/password" = {
-      contents = ''{{- with secret "kv/data/peer2peer/msmtp" -}}{{ .Data.data.password }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/msmtp" -}}{{ .Data.data.password }}{{- end -}}'';
       mode = "0444";
     };
 

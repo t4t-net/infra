@@ -130,7 +130,7 @@ in
 
     certRole = lib.mkOption {
       type = lib.types.str;
-      default = config.networking.hostName;
+      default = "fleet";
       description = "OpenBao auth/cert role name to authenticate against";
     };
 

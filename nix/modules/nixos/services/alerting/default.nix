@@ -6,7 +6,7 @@
 }:
 let
   cfg = config.rv32ima.services.alerting;
-  kvPath = "kv/data/${config.networking.hostName}/alertmanager";
+  kvPath = "kv/data/${config.networking.fqdn}/alertmanager";
   envFile = config.rv32ima.secrets.templates."alertmanager/env".path;
   heartbeatFile = config.rv32ima.secrets.templates."alertmanager/heartbeat-url".path;
 in

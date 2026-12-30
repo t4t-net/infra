@@ -6,7 +6,7 @@
 }:
 let
   cfg = config.rv32ima.machine.backup;
-  hostName = config.networking.hostName;
+  fqdn = config.networking.fqdn;
 
   secretOpts = {
     owner = config.users.users."restic".name;
@@ -160,7 +160,7 @@ in
             {
               ${dir.passwordSecret} = {
                 inherit (secretOpts) owner group mode;
-                contents = ''{{- with secret "kv/data/${hostName}/restic" -}}{{ .Data.data.${baoKeyFor dir.passwordSecret} }}{{- end -}}'';
+                contents = ''{{- with secret "kv/data/${fqdn}/restic" -}}{{ .Data.data.${baoKeyFor dir.passwordSecret} }}{{- end -}}'';
               };
             }
           ) cfg.directories;

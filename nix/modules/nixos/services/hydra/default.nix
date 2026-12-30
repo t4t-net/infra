@@ -30,14 +30,14 @@ in
     ];
 
     rv32ima.secrets.templates."hydra/r2" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/hydra" -}}{{ .Data.data.r2 }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/hydra" -}}{{ .Data.data.r2 }}{{- end -}}'';
       owner = "root";
       group = "root";
       restartUnits = [ "hydra-queue-runner.service" ];
     };
 
     rv32ima.secrets.templates."hydra/nix-signing-key" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/hydra" -}}{{ .Data.data.nix_signing_key }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/hydra" -}}{{ .Data.data.nix_signing_key }}{{- end -}}'';
       owner = "hydra-queue-runner";
       group = "nogroup";
       restartUnits = [ "hydra-queue-runner.service" ];
@@ -45,7 +45,7 @@ in
 
     rv32ima.secrets.templates."hydra/smtp" = {
       contents = ''
-        {{- with secret "kv/data/${config.networking.hostName}/hydra" -}}
+        {{- with secret "kv/data/${config.networking.fqdn}/hydra" -}}
         EMAIL_SENDER_TRANSPORT_sasl_username=me@ellie.fm
         EMAIL_SENDER_TRANSPORT_sasl_password={{ .Data.data.smtp_password }}
         EMAIL_SENDER_TRANSPORT_port=587

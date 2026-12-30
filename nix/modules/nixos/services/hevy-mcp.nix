@@ -12,7 +12,7 @@ in
     # HEVY_API_KEY as a dotenv line. deliberately not in hermes/env, that lands in .env inside
     # hermes' state dir, nd th whole dir is mounted in th container she runs commands in
     rv32ima.secrets.templates."hevy-mcp/env" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/hevy-mcp" -}}{{ .Data.data.env }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/hevy-mcp" -}}{{ .Data.data.env }}{{- end -}}'';
       restartUnits = [ "hevy-mcp.service" ];
     };
 

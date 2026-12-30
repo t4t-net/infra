@@ -7,7 +7,7 @@
 }:
 let
   cfg = config.rv32ima.services.cratehound;
-  host = config.networking.hostName;
+  fqdn = config.networking.fqdn;
   lidarrKeyPath = config.rv32ima.secrets.templates."cratehound/lidarr-api-key".path;
   soulseekKeyPath = config.rv32ima.secrets.templates."cratehound/soulseek-api-key".path;
   discordWebhookPath =
@@ -92,13 +92,13 @@ in
     rv32ima.secrets.templates =
       {
         "cratehound/lidarr-api-key" = {
-          contents = ''{{- with secret "kv/data/${host}/cratehound" -}}{{ .Data.data.lidarr_api_key }}{{- end -}}'';
+          contents = ''{{- with secret "kv/data/${fqdn}/cratehound" -}}{{ .Data.data.lidarr_api_key }}{{- end -}}'';
           owner = cfg.user;
           group = cfg.group;
           restartUnits = [ "cratehound.service" ];
         };
         "cratehound/soulseek-api-key" = {
-          contents = ''{{- with secret "kv/data/${host}/cratehound" -}}{{ .Data.data.soulseek_api_key }}{{- end -}}'';
+          contents = ''{{- with secret "kv/data/${fqdn}/cratehound" -}}{{ .Data.data.soulseek_api_key }}{{- end -}}'';
           owner = cfg.user;
           group = cfg.group;
           restartUnits = [ "cratehound.service" ];
@@ -106,7 +106,7 @@ in
       }
       // lib.optionalAttrs (cfg.discordWebhookUrlFile == null) {
         "cratehound/discord-webhook-url" = {
-          contents = ''{{- with secret "kv/data/${host}/cratehound" -}}{{ .Data.data.discord_webhook_url }}{{- end -}}'';
+          contents = ''{{- with secret "kv/data/${fqdn}/cratehound" -}}{{ .Data.data.discord_webhook_url }}{{- end -}}'';
           owner = cfg.user;
           group = cfg.group;
           restartUnits = [ "cratehound.service" ];

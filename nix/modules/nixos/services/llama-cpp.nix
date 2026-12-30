@@ -44,7 +44,7 @@ in
     };
 
     rv32ima.secrets.templates."llama-cpp/api-key" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/llama-cpp" -}}{{ .Data.data.api_key }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/llama-cpp" -}}{{ .Data.data.api_key }}{{- end -}}'';
       restartUnits = [ "llama-cpp.service" ];
     };
 

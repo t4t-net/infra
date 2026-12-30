@@ -14,7 +14,7 @@ in
 {
   config = {
     rv32ima.secrets.templates."step-ca/config" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/step-ca" -}}${configContent}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/step-ca" -}}${configContent}{{- end -}}'';
       owner = "step-ca";
       group = "step-ca";
       mode = "0400";

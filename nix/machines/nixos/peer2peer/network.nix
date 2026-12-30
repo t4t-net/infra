@@ -112,13 +112,13 @@
   # iris's way onto AS395388: ghostholding routes her addresses here nd they go down this tunnel.
   # keep this box's private key out of her reach, all she holds is her own end
   rv32ima.secrets.templates."wireguard/iris-private-key" = {
-    contents = ''{{- with secret "kv/data/peer2peer/wireguard" -}}{{ .Data.data.iris_private_key }}{{- end -}}'';
+    contents = ''{{- with secret "kv/data/${config.networking.fqdn}/wireguard" -}}{{ .Data.data.iris_private_key }}{{- end -}}'';
     owner = "systemd-network";
     restartUnits = [ "systemd-networkd.service" ];
   };
 
   rv32ima.secrets.templates."wireguard/iris-psk" = {
-    contents = ''{{- with secret "kv/data/peer2peer/wireguard" -}}{{ .Data.data.psk }}{{- end -}}'';
+    contents = ''{{- with secret "kv/data/${config.networking.fqdn}/wireguard" -}}{{ .Data.data.psk }}{{- end -}}'';
     owner = "systemd-network";
     restartUnits = [ "systemd-networkd.service" ];
   };

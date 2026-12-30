@@ -34,7 +34,7 @@ in
   config = {
     rv32ima.secrets.templates."nocturne-brain/env" = {
       contents = ''
-        {{- with secret "kv/data/${config.networking.hostName}/nocturne-brain" -}}
+        {{- with secret "kv/data/${config.networking.fqdn}/nocturne-brain" -}}
         GOOGLE_HEALTH_CLIENT_ID={{ .Data.data.client_id }}
         GOOGLE_HEALTH_CLIENT_SECRET={{ .Data.data.client_secret }}
         {{- end -}}

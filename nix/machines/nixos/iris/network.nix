@@ -20,12 +20,12 @@ let
 in
 {
   rv32ima.secrets.templates."wireguard/private-key" = {
-    contents = ''{{- with secret "kv/data/iris/wireguard" -}}{{ .Data.data.private_key }}{{- end -}}'';
+    contents = ''{{- with secret "kv/data/${config.networking.fqdn}/wireguard" -}}{{ .Data.data.private_key }}{{- end -}}'';
     restartUnits = [ "wireguard-wg-t4t.service" ];
   };
 
   rv32ima.secrets.templates."wireguard/psk" = {
-    contents = ''{{- with secret "kv/data/iris/wireguard" -}}{{ .Data.data.psk }}{{- end -}}'';
+    contents = ''{{- with secret "kv/data/${config.networking.fqdn}/wireguard" -}}{{ .Data.data.psk }}{{- end -}}'';
     restartUnits = [ "wireguard-wg-t4t.service" ];
   };
 

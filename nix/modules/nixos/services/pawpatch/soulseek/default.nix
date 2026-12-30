@@ -15,12 +15,12 @@
     ];
 
     rv32ima.secrets.templates."soulseek/environment" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/soulseek" -}}{{ .Data.data.environment }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/soulseek" -}}{{ .Data.data.environment }}{{- end -}}'';
       restartUnits = [ "pawsoul.service" ];
     };
 
     rv32ima.secrets.templates."pawsoul/discord-webhook-url" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/soulseek" -}}{{ .Data.data.discord_webhook_url }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/soulseek" -}}{{ .Data.data.discord_webhook_url }}{{- end -}}'';
       owner = "pawsoul";
       group = "pawsoul";
       restartUnits = [ "pawsoul.service" ];

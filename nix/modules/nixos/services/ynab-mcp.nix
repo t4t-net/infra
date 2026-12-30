@@ -12,7 +12,7 @@ in
     # not in hermes/env, cuz thats readable from her container
     rv32ima.secrets.templates."ynab-mcp/env" = {
       contents = ''
-        {{- with secret "kv/data/${config.networking.hostName}/ynab-mcp" -}}
+        {{- with secret "kv/data/${config.networking.fqdn}/ynab-mcp" -}}
         YNAB_CLIENT_ID={{ .Data.data.client_id }}
         YNAB_CLIENT_SECRET={{ .Data.data.client_secret }}
         {{- end -}}

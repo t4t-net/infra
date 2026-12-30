@@ -1,4 +1,5 @@
 {
+  config,
   self,
   ...
 }:
@@ -93,7 +94,7 @@
         upper = "06:00";
       };
       # her own webhook, cuz th shared one is th fleet's nd she shouldnt hold any fleet secrets
-      discord.secretPath = "kv/data/iris/hydra-deploy";
+      discord.secretPath = "kv/data/${config.networking.fqdn}/hydra-deploy";
     };
 
     users.users.root.openssh = {

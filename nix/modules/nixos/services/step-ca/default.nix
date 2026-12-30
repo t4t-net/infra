@@ -244,6 +244,13 @@ in
                   "*.sfo.t4t.net"
                 ];
               };
+              # iris is untrusted nd uses openbao approle, so never mint her an x509 leaf
+              deny = {
+                dns = [
+                  "iris.sfo.t4t.net"
+                  "iris.tail09d5b.ts.net"
+                ];
+              };
               allowWildcardNames = false;
             };
           };

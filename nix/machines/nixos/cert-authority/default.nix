@@ -69,8 +69,6 @@
       After = [ "postgresqlBackup-step-ca.service" ];
     };
 
-    services.openssh.openFirewall = true;
-
     # no ellie user on th ca, root is th only login. th option has no default so it stays set
     system.primaryUser = "root";
   };

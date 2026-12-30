@@ -71,6 +71,7 @@
         type = "prometheus";
         isDefault = true;
         url = "http://127.0.0.1:8428";
+        jsonData.manageAlerts = true;
       }
       {
         name = "Alertmanager";

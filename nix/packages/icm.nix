@@ -9,6 +9,7 @@
   openssl,
   onnxruntime,
   oniguruma,
+  sqlite,
   versionCheckHook,
 }:
 # nixpkgs' icm is pinned to 0.10.63 nd marked badPlatforms = darwin, while upstream's flake only
@@ -50,6 +51,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
   buildInputs = [
     openssl
     oniguruma
+    sqlite
   ];
 
   env = {

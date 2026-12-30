@@ -12,6 +12,22 @@ let
   microvmVars = self.lib.vars.microvms;
   hostCfg = microvmVars.hosts.${hostName} or null;
   hostVms = microvmVars.vmsForHost hostName;
+  tsAutoAuth = cfg.tailscaleAutoAuth;
+  tsOauthSecret = "microvm-tailscale/oauth.env";
+  tsOauthEnvPath = config.rv32ima.secrets.templates.${tsOauthSecret}.path;
+  hostCredsDir = vmName: "/run/microvms/${vmName}";
+  hostAuthKeyFile = vmName: "${hostCredsDir vmName}/ts-authkey";
+  guestCredsMount = "/run/microvm-creds";
+  guestAuthKeyFile = "${guestCredsMount}/ts-authkey";
+
+  vmUsesAutoAuth =
+    vmName:
+    let
+      guest = config.microvm.vms.${vmName}.config.config;
+    in
+    tsAutoAuth.enable
+    && (guest.rv32ima.machine.tailscale.enable or false)
+    && (guest.rv32ima.machine.tailscale.tags or [ ]) != [ ];
 
   mkGuestModule =
     vmName: vmCfg:
@@ -26,6 +42,10 @@ let
     }:
     let
       guestCfg = config;
+      guestUsesAutoAuth =
+        tsAutoAuth.enable
+        && guestCfg.rv32ima.machine.tailscale.enable
+        && guestCfg.rv32ima.machine.tailscale.tags != [ ];
 
       defaultPersistDirs = [
         {
@@ -126,6 +146,13 @@ let
               mountPoint = "/persist";
             }
           ]
+          ++ lib.optional guestUsesAutoAuth {
+            proto = "virtiofs";
+            tag = "creds";
+            source = hostCredsDir vmName;
+            mountPoint = guestCredsMount;
+            readOnly = true;
+          }
           ++ vmCfg.extraShares;
 
           interfaces = [
@@ -200,7 +227,18 @@ let
               };
               Install.WantedBy = [ "local-fs-pre.target" ];
             };
+
+            dropIns = lib.optionalAttrs guestUsesAutoAuth {
+              "tailscaled-autoconnect.service".creds-guard.Unit.ConditionPathExists = guestAuthKeyFile;
+            };
           };
+
+        services.tailscale = lib.mkIf guestUsesAutoAuth {
+          authKeyFile = lib.mkDefault guestAuthKeyFile;
+          extraUpFlags = [
+            "--advertise-tags=${lib.concatStringsSep "," guestCfg.rv32ima.machine.tailscale.tags}"
+          ];
+        };
 
         systemd.tmpfiles.rules =
           [
@@ -329,6 +367,52 @@ let
         };
       };
     };
+
+  mkTsAuthKeyUnit =
+    vmName:
+    let
+      guestTags = config.microvm.vms.${vmName}.config.config.rv32ima.machine.tailscale.tags;
+      stateFile = "/persist/microvms/${vmName}/var/lib/tailscale/tailscaled.state";
+      outFile = hostAuthKeyFile vmName;
+      baseArgs = [
+        (lib.getExe tsAutoAuth.package)
+        "--state-file=${stateFile}"
+        "--output=${outFile}"
+        "--oauth-env=${tsOauthEnvPath}"
+        "--tags=${lib.concatStringsSep "," guestTags}"
+        "--description=microvm:${hostName}:${vmName}"
+        "--tailnet=${tsAutoAuth.tailnet}"
+        "--expiry-seconds=${toString tsAutoAuth.expirySeconds}"
+      ];
+    in
+    {
+      systemd,
+    }:
+    {
+      Unit = {
+        Description = "Mint single-use Tailscale auth key for microVM '${vmName}' if unenrolled";
+        After = [
+          "network-online.target"
+          "tailscaled.service"
+          "openbao-agent.service"
+        ];
+        Wants = [
+          "network-online.target"
+          "tailscaled.service"
+        ];
+        Before = [
+          "microvm-virtiofsd@${vmName}.service"
+          "microvm@${vmName}.service"
+        ];
+        PartOf = [ "microvm@${vmName}.service" ];
+      };
+      Service = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = systemd.exec baseArgs;
+        ExecStop = systemd.exec (baseArgs ++ [ "--cleanup" ]);
+      };
+    };
 in
 {
   imports = [
@@ -337,6 +421,39 @@ in
 
   options.rv32ima.microvmHost = {
     enable = lib.mkEnableOption "SR-IOV cattle microVM host";
+
+    tailscaleAutoAuth = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = config.rv32ima.secrets.enable;
+        description = "Mint single-use, short-lived, pre-tagged Tailscale auth keys on the host so unenrolled cattle microVMs auto-join Tailscale without seeing OAuth credentials.";
+      };
+
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = pkgs.rv32ima.microvm-ts-authkey;
+        defaultText = lib.literalExpression "pkgs.rv32ima.microvm-ts-authkey";
+        description = "Host-side Tailscale authkey minting helper package.";
+      };
+
+      secretPath = lib.mkOption {
+        type = lib.types.str;
+        default = "kv/data/${config.networking.fqdn}/microvm-tailscale";
+        description = "OpenBao KV v2 data path holding oauth_client_id and oauth_client_secret (host-scoped, unreadable by microVMs).";
+      };
+
+      tailnet = lib.mkOption {
+        type = lib.types.str;
+        default = "-";
+        description = "Tailnet name, or '-' to use the OAuth client's tailnet.";
+      };
+
+      expirySeconds = lib.mkOption {
+        type = lib.types.ints.positive;
+        default = 300;
+        description = "TTL in seconds for minted single-use auth keys.";
+      };
+    };
 
     vms = lib.mkOption {
       default = { };
@@ -464,7 +581,20 @@ in
 
       systemd.tmpfiles.rules = [
         "d /persist/microvms 0755 root root -"
+        "d /run/microvms 0755 root root -"
       ];
+
+      rv32ima.secrets.templates.${tsOauthSecret} = lib.mkIf tsAutoAuth.enable {
+        contents = ''
+          {{- with secret "${tsAutoAuth.secretPath}" -}}
+          TS_OAUTH_CLIENT_ID={{ .Data.data.oauth_client_id }}
+          TS_OAUTH_CLIENT_SECRET={{ .Data.data.oauth_client_secret }}
+          {{- end -}}
+        '';
+        owner = "root";
+        group = "root";
+        mode = "0400";
+      };
 
       microvm.vms = lib.mapAttrs (vmName: vmCfg: {
         inherit (vmCfg) autostart;
@@ -486,21 +616,43 @@ in
       systemd-nix =
         { systemd, ... }:
         {
-          units = lib.mapAttrs' (
-            vmName: vmCfg:
-            lib.nameValuePair "microvm-vf-mac-${vmName}.service" (mkVfMacUnit vmName vmCfg { inherit systemd; })
-          ) cfg.vms;
+          units =
+            (lib.mapAttrs' (
+              vmName: vmCfg:
+              lib.nameValuePair "microvm-vf-mac-${vmName}.service" (mkVfMacUnit vmName vmCfg { inherit systemd; })
+            ) cfg.vms)
+            // (lib.mapAttrs' (
+              vmName: _:
+              lib.nameValuePair "microvm-ts-authkey-${vmName}.service" (mkTsAuthKeyUnit vmName { inherit systemd; })
+            ) (lib.filterAttrs (vmName: _: vmUsesAutoAuth vmName) cfg.vms));
 
-          dropIns = lib.concatMapAttrs (vmName: _: {
-            "microvm-pci-devices@${vmName}.service".vf-mac.Unit = {
-              After = [ "microvm-vf-mac-${vmName}.service" ];
-              Requires = [ "microvm-vf-mac-${vmName}.service" ];
-            };
-            "microvm@${vmName}.service".vf-mac.Unit = {
-              After = [ "microvm-vf-mac-${vmName}.service" ];
-              Requires = [ "microvm-vf-mac-${vmName}.service" ];
-            };
-          }) cfg.vms;
+          dropIns = lib.concatMapAttrs (
+            vmName: _:
+            {
+              "microvm-pci-devices@${vmName}.service".vf-mac.Unit = {
+                After = [ "microvm-vf-mac-${vmName}.service" ];
+                Requires = [ "microvm-vf-mac-${vmName}.service" ];
+              };
+              "microvm@${vmName}.service" = {
+                vf-mac.Unit = {
+                  After = [ "microvm-vf-mac-${vmName}.service" ];
+                  Requires = [ "microvm-vf-mac-${vmName}.service" ];
+                };
+              }
+              // lib.optionalAttrs (vmUsesAutoAuth vmName) {
+                ts-authkey.Unit = {
+                  After = [ "microvm-ts-authkey-${vmName}.service" ];
+                  Requires = [ "microvm-ts-authkey-${vmName}.service" ];
+                };
+              };
+            }
+            // lib.optionalAttrs (vmUsesAutoAuth vmName) {
+              "microvm-virtiofsd@${vmName}.service".ts-authkey.Unit = {
+                After = [ "microvm-ts-authkey-${vmName}.service" ];
+                Requires = [ "microvm-ts-authkey-${vmName}.service" ];
+              };
+            }
+          ) cfg.vms;
         };
     })
   ];

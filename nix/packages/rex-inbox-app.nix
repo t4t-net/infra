@@ -4,7 +4,7 @@
   rex-inbox,
   swift,
   swiftpm,
-  apple-sdk_15,
+  open-apple-macros,
   darwinMinVersionHook,
   rcodesign,
 }:
@@ -21,14 +21,19 @@ stdenv.mkDerivation (finalAttrs: {
   ];
 
   buildInputs = [
-    apple-sdk_15
     (darwinMinVersionHook "15.0")
   ];
 
-  # swiftpm builds mac/Package.swift directly; no external SwiftPM deps to fetch
+  # swiftpm builds mac/Package.swift directly; no external SwiftPM deps to fetch.
+  # swift 6.4.2 uses apple-sdk 27 where SwiftUI's @State is a macro in Xcode-only
+  # libSwiftUIMacros.dylib, so load open-apple-macros's OpenAppleMacrosServer plugin.
   swiftpmFlags = [
     "--package-path"
     "mac"
+    "-Xswiftc"
+    "-external-plugin-path"
+    "-Xswiftc"
+    "${open-apple-macros}/lib/swift/host/plugins#${open-apple-macros}/libexec/swift/plugins/OpenAppleMacrosServer"
   ];
 
   # sign the full .app bundle in postFixup with rcodesign so Info.plist is sealed

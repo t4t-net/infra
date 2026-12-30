@@ -46,6 +46,7 @@ type Config struct {
 	StateDir    string      `json:"state_dir"`
 	Group       string      `json:"group"`
 	MetricsPath string      `json:"metrics_path"`
+	ReadyTarget string      `json:"ready_target"`
 	CheckEvery  Duration    `json:"check_every"`
 	HTTPTimeout Duration    `json:"http_timeout"`
 	X509        *X509Config `json:"x509"`

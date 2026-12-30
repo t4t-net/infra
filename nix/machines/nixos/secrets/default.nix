@@ -113,7 +113,7 @@ in
       description = "Snapshot OpenBao Raft storage for restic backup";
       after = [
         "openbao.service"
-        "certd.service"
+        certCfg.readyTarget
       ];
       requires = [ "openbao.service" ];
       environment = {

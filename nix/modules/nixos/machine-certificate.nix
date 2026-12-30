@@ -34,6 +34,7 @@ let
     state_dir = cfg.stateDir;
     group = cfg.group;
     metrics_path = cfg.metricsPath;
+    ready_target = cfg.readyTarget;
     check_every = cfg.checkEvery;
     http_timeout = "30s";
     x509 = {
@@ -187,6 +188,13 @@ in
       default = "${sshHostKeyPath}-cert.pub";
       description = "Path to the OpenSSH host certificate.";
     };
+
+    readyTarget = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      default = "certd-certificates-valid.target";
+      description = "Systemd target activated by certd once valid machine X.509 certificates are on disk.";
+    };
   };
 
   config = lib.mkIf cfg.enable (
@@ -231,6 +239,11 @@ in
           HostCertificate ${sshHostKeyPath}-cert.pub
         '';
 
+        systemd.targets.certd-certificates-valid = {
+          description = "Machine certificates managed by certd are present and valid";
+          after = [ "certd.service" ];
+        };
+
         systemd.services.certd = {
           description = "Machine X.509 and SSH host certificate daemon";
           wantedBy = [ "multi-user.target" ];
@@ -247,7 +260,6 @@ in
           serviceConfig = {
             Type = "notify";
             NotifyAccess = "main";
-            TimeoutStartSec = "5min";
             ExecStart = "${lib.getExe cfg.package} --config=${configFile} --systemctl=${pkgs.systemd}/bin/systemctl";
             ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
             Restart = "always";

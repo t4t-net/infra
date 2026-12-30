@@ -14,6 +14,7 @@ let
       null;
   certFile = if certCfg != null then certCfg.certFile else "/var/lib/certd/fullchain.pem";
   keyFile = if certCfg != null then certCfg.keyFile else "/var/lib/certd/key.pem";
+  readyTarget = if certCfg != null then certCfg.readyTarget else "certd-certificates-valid.target";
   secretsDir = "${cfg.stateDir}/secrets";
 
   mkPostRender =
@@ -254,17 +255,23 @@ in
 
         systemd.services.openbao-agent = {
           description = "OpenBao Agent (persisted secret renderer)";
-          wantedBy = [ "multi-user.target" ];
+          wantedBy =
+            if cfg.authMethod == "cert" then
+              [ readyTarget ]
+            else
+              [ "multi-user.target" ];
           after = [
             "network-online.target"
             "tailscaled.service"
           ]
-          ++ lib.optional (cfg.authMethod == "cert") "certd.service";
+          ++ lib.optionals (cfg.authMethod == "cert") [
+            "certd.service"
+            readyTarget
+          ];
           wants = [
             "network-online.target"
             "tailscaled.service"
-          ]
-          ++ lib.optional (cfg.authMethod == "cert") "certd.service";
+          ];
           path = [
             pkgs.bash
             pkgs.coreutils

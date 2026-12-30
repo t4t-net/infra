@@ -458,13 +458,21 @@ func TestSSHManager_BootstrapRenewAndFallback(t *testing.T) {
 }
 
 type fakeReloader struct {
-	mu    sync.Mutex
-	units []string
+	mu      sync.Mutex
+	units   []string
+	started []string
 }
 
 func (r *fakeReloader) Reload(_ context.Context, unit string) error {
 	r.mu.Lock()
 	r.units = append(r.units, unit)
+	r.mu.Unlock()
+	return nil
+}
+
+func (r *fakeReloader) Start(_ context.Context, unit string) error {
+	r.mu.Lock()
+	r.started = append(r.started, unit)
 	r.mu.Unlock()
 	return nil
 }
@@ -499,6 +507,7 @@ func TestDaemon_ReconcileReloadsAndMetrics(t *testing.T) {
 		CAURL:       "https://ca.t4t.net",
 		StateDir:    stateDir,
 		MetricsPath: metricsPath,
+		ReadyTarget: "certd-certificates-valid.target",
 		CheckEvery:  Duration(15 * time.Minute),
 		X509: &X509Config{
 			Domains:         []string{"secrets.sfo.t4t.net", "secrets.tail09d5b.ts.net", "secrets.t4t.net"},
@@ -541,8 +550,11 @@ func TestDaemon_ReconcileReloadsAndMetrics(t *testing.T) {
 	if !slices.Equal(reloader.units, []string{"openbao.service", "sshd.service"}) {
 		t.Fatalf("unexpected reloads: %v", reloader.units)
 	}
+	if !slices.Equal(reloader.started, []string{"certd-certificates-valid.target"}) {
+		t.Fatalf("expected ready target activated once, got: %v", reloader.started)
+	}
 
-	// Second reconcile should not reload anything
+	// Second reconcile should not reload anything or re-start the ready target
 	reloader.units = nil
 	res = d.ReconcileOnce(context.Background())
 	if res.Err != nil {
@@ -550,6 +562,9 @@ func TestDaemon_ReconcileReloadsAndMetrics(t *testing.T) {
 	}
 	if len(reloader.units) != 0 {
 		t.Fatalf("expected no reloads on no-op reconcile, got %v", reloader.units)
+	}
+	if len(reloader.started) != 1 {
+		t.Fatalf("expected ready target started only once, got %v", reloader.started)
 	}
 
 	rawMetrics, err := os.ReadFile(metricsPath)
@@ -567,5 +582,55 @@ func TestDaemon_ReconcileReloadsAndMetrics(t *testing.T) {
 		if !strings.Contains(m, want) {
 			t.Errorf("metrics output missing %q:\n%s", want, m)
 		}
+	}
+}
+
+func TestDaemon_ReadyTargetWaitsUntilX509Valid(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time { return now }
+	pki := newTestPKI(t, now)
+	stateDir := t.TempDir()
+
+	cfg := &Config{
+		CAURL:       "https://ca.t4t.net",
+		StateDir:    stateDir,
+		ReadyTarget: "certd-certificates-valid.target",
+		CheckEvery:  Duration(15 * time.Minute),
+		X509: &X509Config{
+			Domains:         []string{"secrets.sfo.t4t.net"},
+			RenewBeforeFrac: 1.0 / 3.0,
+		},
+	}
+
+	fail := true
+	x509Mgr := NewX509Manager(cfg.X509, stateDir, -1, pki.rootPool, nil, nowFn, quietLogger())
+	x509Mgr.obtainOverride = func(ctx context.Context) ([]*x509.Certificate, crypto.Signer, error) {
+		if fail {
+			return nil, nil, errors.New("ca unreachable")
+		}
+		chain, key := pki.issueLeaf(t, cfg.X509.Domains[0], cfg.X509.Domains, now.Add(-time.Minute), now.Add(365*24*time.Hour))
+		return chain, key, nil
+	}
+
+	reloader := &fakeReloader{}
+	d := NewDaemon(cfg, x509Mgr, nil, reloader, &fakeNotifier{}, nowFn, quietLogger())
+
+	// First attempt fails -> ready target MUST NOT be started
+	res := d.ReconcileOnce(context.Background())
+	if res.Err == nil {
+		t.Fatal("expected error when CA unreachable")
+	}
+	if len(reloader.started) != 0 {
+		t.Fatalf("ready target must not start before x509 cert exists, got %v", reloader.started)
+	}
+
+	// CA recovers -> cert lands -> ready target activates!
+	fail = false
+	res = d.ReconcileOnce(context.Background())
+	if res.Err != nil {
+		t.Fatalf("unexpected error after CA recovery: %v", res.Err)
+	}
+	if !slices.Equal(reloader.started, []string{"certd-certificates-valid.target"}) {
+		t.Fatalf("expected ready target activated after recovery, got %v", reloader.started)
 	}
 }

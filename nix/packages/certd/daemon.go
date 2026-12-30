@@ -22,6 +22,7 @@ type Daemon struct {
 	x509Renewals    uint64
 	sshRenewals     uint64
 	consecutiveErrs int
+	targetActivated bool
 }
 
 type ReconcileResult struct {
@@ -88,8 +89,23 @@ func (d *Daemon) ReconcileOnce(ctx context.Context) ReconcileResult {
 	}
 
 	res.Err = errors.Join(errs...)
+	if d.x509Mgr == nil || res.X509 != nil {
+		d.activateReadyTarget(ctx)
+	}
 	d.writeMetrics(res)
 	return res
+}
+
+func (d *Daemon) activateReadyTarget(ctx context.Context) {
+	if d.targetActivated || d.cfg.ReadyTarget == "" || d.reloader == nil {
+		return
+	}
+	if err := d.reloader.Start(ctx, d.cfg.ReadyTarget); err != nil {
+		d.logger.Warn("failed to activate ready target", "target", d.cfg.ReadyTarget, "err", err)
+		return
+	}
+	d.targetActivated = true
+	d.logger.Info("activated ready target", "target", d.cfg.ReadyTarget)
 }
 
 func (d *Daemon) reloadUnits(ctx context.Context, units []string) {
@@ -129,44 +145,32 @@ func (d *Daemon) writeMetrics(res ReconcileResult) {
 
 // Run executes the long-running daemon loop:
 //  1. Optionally seeds x509 cert from legacy SeedFromDir.
-//  2. Ensures a valid machine x509 cert is on disk (retrying with backoff on fresh bootstrap)
-//     before signalling systemd READY=1 so downstream services (openbao, openbao-agent) never
-//     race missing cert files, while booting immediately offline when valid certs already exist.
+//  2. If valid x509 certs are already on disk, activates ReadyTarget immediately before
+//     signalling systemd READY=1. Otherwise signals READY=1 immediately so boot/switch never
+//     stalls waiting on the CA, and activates ReadyTarget as soon as valid x509 certs land.
 //  3. Periodically reconciles and handles reloadCh (SIGHUP) until ctx is cancelled.
 func (d *Daemon) Run(ctx context.Context, reloadCh <-chan struct{}) error {
 	if d.x509Mgr != nil {
 		if _, err := d.x509Mgr.SeedIfNeeded(); err != nil {
 			d.logger.Warn("seed from legacy directory failed", "err", err)
 		}
+		if st, _, _ := d.x509Mgr.CheckDisk(); st != nil {
+			d.activateReadyTarget(ctx)
+		}
+	} else {
+		d.activateReadyTarget(ctx)
 	}
 
-	// Startup reconcile: if x509 is enabled and no valid cert exists on disk yet, keep retrying
-	// until we obtain one before calling READY=1. If a valid x509 is already present, run one
-	// pass (e.g. to catch up SSH cert or renewals) and signal READY=1 even if CA is offline.
-	ready := false
-	for !ready {
-		res := d.ReconcileOnce(ctx)
-		if res.Err == nil {
-			d.consecutiveErrs = 0
-		} else {
-			d.consecutiveErrs++
-		}
-		if d.x509Mgr == nil || res.X509 != nil {
-			if err := d.notifier.Notify("READY=1"); err != nil {
-				d.logger.Warn("sd_notify READY=1 failed", "err", err)
-			}
-			ready = true
-			break
-		}
+	if err := d.notifier.Notify("READY=1"); err != nil {
+		d.logger.Warn("sd_notify READY=1 failed", "err", err)
+	}
 
-		wait := d.errorBackoff()
-		d.logger.Warn("waiting for initial machine x509 certificate before signalling READY=1", "retry_in", wait)
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-reloadCh:
-		case <-time.After(wait):
-		}
+	// Run an initial reconcile right away on startup.
+	res := d.ReconcileOnce(ctx)
+	if res.Err == nil {
+		d.consecutiveErrs = 0
+	} else {
+		d.consecutiveErrs++
 	}
 
 	for {

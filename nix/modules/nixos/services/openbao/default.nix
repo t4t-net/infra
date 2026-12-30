@@ -48,8 +48,11 @@ in
     };
 
     systemd.services.openbao = {
-      after = [ "certd.service" ];
-      wants = [ "certd.service" ];
+      wantedBy = lib.mkForce [ certCfg.readyTarget ];
+      after = [
+        "certd.service"
+        certCfg.readyTarget
+      ];
       serviceConfig = {
         # purely local on th droplet (AWS KMS creds 4 auto-unseal), never committed 2 git
         EnvironmentFile = "/etc/openbao/environment";

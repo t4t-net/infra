@@ -33,21 +33,34 @@ func (SDNotifier) Notify(state string) error {
 
 type UnitReloader interface {
 	Reload(ctx context.Context, unit string) error
+	Start(ctx context.Context, unit string) error
 }
 
 type SystemctlReloader struct {
 	Bin string
 }
 
-func (r SystemctlReloader) Reload(ctx context.Context, unit string) error {
-	bin := r.Bin
-	if bin == "" {
-		bin = "systemctl"
+func (r SystemctlReloader) bin() string {
+	if r.Bin == "" {
+		return "systemctl"
 	}
-	cmd := exec.CommandContext(ctx, bin, "try-reload-or-restart", unit)
+	return r.Bin
+}
+
+func (r SystemctlReloader) Reload(ctx context.Context, unit string) error {
+	cmd := exec.CommandContext(ctx, r.bin(), "try-reload-or-restart", unit)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("systemctl try-reload-or-restart %s: %w (%s)", unit, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func (r SystemctlReloader) Start(ctx context.Context, unit string) error {
+	cmd := exec.CommandContext(ctx, r.bin(), "start", "--no-block", unit)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("systemctl start --no-block %s: %w (%s)", unit, err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

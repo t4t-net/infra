@@ -2,6 +2,9 @@
   lib,
   rustPlatform,
   fetchFromGitHub,
+  pkg-config,
+  aws-lc,
+  sqlite,
   versionCheckHook,
 }:
 rustPlatform.buildRustPackage (finalAttrs: {
@@ -18,6 +21,15 @@ rustPlatform.buildRustPackage (finalAttrs: {
   };
 
   cargoHash = "sha256-zRaPb8Phr/OI7/p5ZLFbuSJfDuclT15YTSxKniaraS4=";
+
+  nativeBuildInputs = [
+    pkg-config
+  ];
+
+  buildInputs = [
+    aws-lc
+    sqlite
+  ];
 
   # test binary is named rex_inbox-<hash> inside /build/source, so is_ours() checking
   # for "rex-inbox" in current_exe() doesn't match during nix checkPhase

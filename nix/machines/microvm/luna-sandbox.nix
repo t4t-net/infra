@@ -306,7 +306,6 @@
       curl
       e2fsprogs
       fd
-      fix
       gh
       ghostty.terminfo
       git

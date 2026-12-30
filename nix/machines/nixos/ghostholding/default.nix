@@ -23,8 +23,6 @@
     };
     rv32ima.machine.logShipper.proxy = "http://localhost:1055";
 
-    services.getty.autologinUser = "root";
-
     # no luks, so it can reboot for kernels on its own. routing + bgp drop while it does, hence 3am
     rv32ima.machine.hydraDeploy = {
       enable = true;

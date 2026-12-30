@@ -580,6 +580,22 @@
     }
 
     {
+      name = "switch-tc-flower";
+      rules = [
+        {
+          alert = "TcFlowerRuleNotOffloaded";
+          expr = ''tc_flower_rule_in_hw{job="tailscale-node-exporter"} == 0'';
+          "for" = "5m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "tc flower rule {{ $labels.rule }} not offloaded on {{ $labels.tailscale_hostname }}";
+            description = "tc flower rule {{ $labels.rule }} (block {{ $labels.block }} / pref {{ $labels.pref }}) on {{ $labels.tailscale_hostname }} has in_hw=0.";
+          };
+        }
+      ];
+    }
+
+    {
       name = "monitoring-self";
       rules = [
         {

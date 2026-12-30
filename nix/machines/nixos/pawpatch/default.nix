@@ -12,6 +12,7 @@
     (self.lib.nixosModule "nixos/update-dotfiles")
     (self.lib.nixosModule "nixos/remote-builder")
     (self.lib.nixosModule "nixos/machine-certificate")
+    (self.lib.nixosModule "nixos/backup")
     (self.lib.nixosModule "nixos/services/tailscale")
     (self.lib.nixosModule "nixos/services/plex")
     (self.lib.nixosModule "nixos/services/pawpatch/copyparty")
@@ -96,6 +97,18 @@
       enable = true;
       bandcampCookieFile = config.rv32ima.secrets.templates."cratehound/bandcamp-identity-cookie".path;
       tailscaleServiceName = "pawpatch-cratehound";
+    };
+
+    rv32ima.machine.backup = {
+      enable = true;
+      directories."music" = {
+        path = "/media/music";
+      };
+      persist.enable = true;
+    };
+
+    systemd.services."restic-backups-music" = {
+      serviceConfig.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
     };
 
     # luks w/o tpm2 or initrd ssh yet, so a reboot hangs at the password prompt. it still

@@ -133,28 +133,6 @@
           Install.WantedBy = [ "timers.target" ];
         };
 
-        "fix-devlink-ratelimit.service" = {
-          Unit = {
-            Description = "Raise mlxsw devlink trap policer rate";
-            After = [
-              "network.target"
-              "network-online.target"
-            ];
-          };
-          Service = {
-            Type = "oneshot";
-            User = "root";
-            ExecStart = systemd.script {
-              inherit pkgs;
-              name = "fix-devlink-ratelimit";
-              runtimeInputs = [ pkgs.iproute2 ];
-              text = ''
-                devlink trap policer set pci/0000:03:00.0 policer 14 rate 4194304 burst 4194304
-              '';
-            };
-          };
-        };
-
         "cofractal-jank.service" = {
           Unit = {
             Description = "Pin static ARP entry on uplink";

@@ -312,9 +312,11 @@ in
             };
             ${sshKeyNameFor name} = {
               inherit (sshKeyOpts) owner group mode;
+              # no left-trim on `{{ end -}}`: OpenSSH requires a trailing newline and
+              # keys stored without one otherwise fail with `Load key ...: invalid format`
               contents = ''
                 {{- with secret "kv/data/${fqdn}/restic" -}}{{ .Data.data.${sshKeyFieldFor name} }}
-                {{- end -}}
+                {{ end -}}
               '';
             };
           }

@@ -26,26 +26,17 @@
       ACTION=="add", SUBSYSTEM=="thunderbolt", ATTR{authorized}=="0", ATTR{authorized}="1"
     '';
 
-    rv32ima.machine.impermanence.enable = true;
+    rv32ima.profiles.bareMetal.enable = true;
     rv32ima.machine.audioProduction.enable = true;
-    rv32ima.machine.updateDotfiles.enable = true;
-    rv32ima.machine.remote-builder.enable = true;
     # No machine-certificate since this lives at home and is behind NAT.
+    rv32ima.machine.certificate.enable = false;
+    services.prometheus.exporters.smartctl.enable = false;
     rv32ima.services = {
       llamaCpp.enable = true;
       halogen.enable = true;
     };
-    rv32ima.secrets = {
-      enable = true;
-      authMethod = "approle";
-    };
+    rv32ima.secrets.authMethod = "approle";
     rv32ima.machine.impermanence.extraPersistDirectories = [
-      {
-        path = /var/lib/sbctl;
-        mode = "0644";
-        owner = "root";
-        group = "root";
-      }
       # vm definitions, nvram, networks nd th default image pool all live here
       {
         path = /var/lib/libvirt;
@@ -55,9 +46,6 @@
       }
     ];
 
-    boot.loader.limine.enable = true;
-    boot.loader.limine.secureBoot.enable = true;
-    boot.loader.limine.efiInstallAsRemovable = true;
     boot.loader.limine.extraEntries = ''
       /Windows 11
         protocol: efi
@@ -80,19 +68,8 @@
       "amd_iommu=off"
     ];
 
-    boot.initrd.availableKernelModules = [
-      "ahci"
-      "xhci_pci"
-      "megaraid_sas"
-      "usbhid"
-      "usb_storage"
-      "sd_mod"
-      "sr_mod"
-      "nvme"
-    ];
-    boot.initrd.kernelModules = [ ];
+    boot.initrd.availableKernelModules = [ "nvme" ];
     boot.kernelModules = [ "kvm-amd" ];
-    boot.extraModulePackages = [ ];
 
     # head -c4 /dev/urandom | od -A none -t x4
     networking.hostId = "5a05f268";
@@ -167,31 +144,10 @@
     };
 
     # luks unlocks itself from th tpm2, so it can reboot for kernels on its own
-    rv32ima.machine.hydraDeploy = {
-      enable = true;
-      source = "zoomies";
-      allowReboot = true;
-    };
+    rv32ima.machine.hydraDeploy.allowReboot = true;
 
-    services.prometheus.exporters.node.enable = true;
-
-    services.openssh.enable = true;
-    services.openssh.openFirewall = false;
-
-    programs.fish.enable = true;
-    programs.fish.useBabelfish = true;
-
-    networking.useNetworkd = true;
-    networking.firewall.allowedTCPPorts = [ ];
-    networking.firewall.logRefusedConnections = false;
-
-    services.zfs.autoScrub.enable = true;
-    services.zfs.autoScrub.interval = "weekly";
-
-    hardware.enableRedistributableFirmware = true;
     hardware.amdgpu.initrd.enable = true;
 
     networking.domain = "home.t4t.net";
-    system.primaryUser = "ellie";
   };
 }

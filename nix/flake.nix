@@ -228,7 +228,17 @@
                 };
               nixos =
                 let
-                  mkClosure = machine: self.nixosConfigurations.${machine}.config.system.build.toplevel;
+                  excludedFromHydra = [
+                    "nixos-iso"
+                    "nixos-netboot"
+                  ];
+                  hydraMachines = builtins.filter (m: !(builtins.elem m excludedFromHydra)) nixosMachineFiles;
+                  mkClosure =
+                    machine:
+                    let
+                      build = self.nixosConfigurations.${machine}.config.system.build;
+                    in
+                    if machine == "digitalocean-base" then build.digitalOceanImage else build.toplevel;
                   # most installers r netboot, but some (ghostholding) r isos
                   mkInstaller =
                     machine:
@@ -236,28 +246,18 @@
                       build = self.nixosConfigurations.${machine}.config.system.build;
                     in
                     build.netboot or build.isoImage;
-
-                  machineAndInstaller = machine: {
-                    "${machine}" = mkClosure machine;
-                    "${machine}-installer" = mkInstaller "${machine}-installer";
-                  };
                 in
-                (lib.mergeAttrsList [
-                  (machineAndInstaller "peer2peer")
-                  (machineAndInstaller "ghostholding")
-                  (machineAndInstaller "pawpatch")
-                  (machineAndInstaller "psychoboost")
-                  (machineAndInstaller "experimental-skin")
-                ])
-                // {
-                  # droplets boot from th digitalocean-base image, so no installer 2 build
-                  "cert-authority" = mkClosure "cert-authority";
-                  "iris" = mkClosure "iris";
-                  "monitoring" = mkClosure "monitoring";
-                  "secrets" = mkClosure "secrets";
-                  "digitalocean-base" =
-                    self.nixosConfigurations.digitalocean-base.config.system.build.digitalOceanImage;
-                };
+                lib.mergeAttrsList (
+                  map (
+                    machine:
+                    (lib.optionalAttrs (builtins.pathExists ./machines/nixos/${machine}/default.nix) {
+                      "${machine}" = mkClosure machine;
+                    })
+                    // (lib.optionalAttrs (builtins.pathExists ./machines/nixos/${machine}/installer.nix) {
+                      "${machine}-installer" = mkInstaller "${machine}-installer";
+                    })
+                  ) hydraMachines
+                );
             };
 
             lib = {

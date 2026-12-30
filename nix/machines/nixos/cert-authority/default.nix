@@ -14,18 +14,7 @@
   ];
 
   config = {
-    boot.initrd.availableKernelModules = [
-      "ahci"
-      "xhci_pci"
-      "megaraid_sas"
-      "usbhid"
-      "usb_storage"
-      "sd_mod"
-      "sr_mod"
-    ];
-    boot.initrd.kernelModules = [ ];
-    boot.kernelModules = [ ];
-    boot.extraModulePackages = [ ];
+    rv32ima.profiles.droplet.enable = true;
 
     # head -c4 /dev/urandom | od -A none -t x4
     networking.hostId = "1af5b3bb";
@@ -55,20 +44,7 @@
     };
     rv32ima.machine.certificate.enable = true;
     rv32ima.machine.updateDotfiles.enable = true;
-    rv32ima.secrets.enable = true;
     rv32ima.services.stepCa.enable = true;
-
-    # no luks on the droplet, so it can reboot for kernels on its own
-    rv32ima.machine.hydraDeploy = {
-      enable = true;
-      # 1st box off hydra (2026-11-25), simplest one nd th only 1 w allowReboot
-      source = "zoomies";
-      allowReboot = true;
-      rebootWindow = {
-        lower = "05:00";
-        upper = "06:00";
-      };
-    };
 
     # no /persist (or zfs) on a droplet, so name th state we care about instead of persist.enable.
     # reuses th one password that's already in restic.yaml
@@ -98,15 +74,8 @@
       serviceConfig.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
     };
 
-    services.prometheus.exporters.node.enable = true;
-
-    services.openssh.enable = true;
     services.openssh.openFirewall = true;
 
-    programs.fish.enable = true;
-    programs.fish.useBabelfish = true;
-
-    networking.domain = "sfo.t4t.net";
     system.primaryUser = "ellie";
   };
 }

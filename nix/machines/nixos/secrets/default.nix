@@ -18,18 +18,7 @@ in
   ];
 
   config = {
-    boot.initrd.availableKernelModules = [
-      "ahci"
-      "xhci_pci"
-      "megaraid_sas"
-      "usbhid"
-      "usb_storage"
-      "sd_mod"
-      "sr_mod"
-    ];
-    boot.initrd.kernelModules = [ ];
-    boot.kernelModules = [ ];
-    boot.extraModulePackages = [ ];
+    rv32ima.profiles.droplet.enable = true;
 
     # head -c4 /dev/urandom | od -A none -t x4
     networking.hostId = "abdc423d";
@@ -61,33 +50,8 @@ in
     };
     rv32ima.machine.certificate.enable = true;
     rv32ima.machine.updateDotfiles.enable = true;
-    rv32ima.secrets.enable = true;
     rv32ima.services.openbao.enable = true;
     rv32ima.services.tailscaleAclSync.enable = true;
-
-    # no luks on th droplet, so it can reboot for kernels on its own
-    rv32ima.machine.hydraDeploy = {
-      enable = true;
-      source = "zoomies";
-      allowReboot = true;
-      rebootWindow = {
-        lower = "05:00";
-        upper = "06:00";
-      };
-    };
-
-    # zoomies deploys land often on a droplet, so prune old generations weekly
-    nix.gc = {
-      automatic = true;
-      dates = "weekly";
-      options = "--delete-older-than 14d";
-    };
-    nix.settings = {
-      min-free = 2 * 1024 * 1024 * 1024;
-      max-free = 5 * 1024 * 1024 * 1024;
-    };
-
-    services.prometheus.exporters.node.enable = true;
 
     # back up an authenticated raft snapshot (live /var/lib/openbao boltdb isn't safe 2 copy mid-write).
     # no timer of its own — restic-backups-openbao pulls it in right before each backup
@@ -140,14 +104,6 @@ in
       serviceConfig.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
     };
 
-    # tailscale only
-    services.openssh.enable = true;
-    services.openssh.openFirewall = false;
-
-    programs.fish.enable = true;
-    programs.fish.useBabelfish = true;
-
-    networking.domain = "sfo.t4t.net";
     system.primaryUser = "ellie";
   };
 }

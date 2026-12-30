@@ -14,18 +14,7 @@
   ];
 
   config = {
-    boot.initrd.availableKernelModules = [
-      "ahci"
-      "xhci_pci"
-      "megaraid_sas"
-      "usbhid"
-      "usb_storage"
-      "sd_mod"
-      "sr_mod"
-    ];
-    boot.initrd.kernelModules = [ ];
-    boot.kernelModules = [ ];
-    boot.extraModulePackages = [ ];
+    rv32ima.profiles.droplet.enable = true;
 
     # head -c4 /dev/urandom | od -A none -t x4
     networking.hostId = "9bca2bf7";
@@ -74,10 +63,7 @@
         ];
       };
     };
-    rv32ima.secrets = {
-      enable = true;
-      authMethod = "approle";
-    };
+    rv32ima.secrets.authMethod = "approle";
 
     rv32ima.services = {
       hermesAgent.enable = true;
@@ -86,18 +72,8 @@
       ynabMcp.enable = true;
     };
 
-    # no luks on th droplet, so it can reboot for kernels on its own
-    rv32ima.machine.hydraDeploy = {
-      enable = true;
-      source = "zoomies";
-      allowReboot = true;
-      rebootWindow = {
-        lower = "05:00";
-        upper = "06:00";
-      };
-      # her own webhook, cuz th shared one is th fleet's nd she shouldnt hold any fleet secrets
-      discord.secretPath = "kv/data/${config.networking.fqdn}/hydra-deploy";
-    };
+    # her own webhook, cuz th shared one is th fleet's nd she shouldnt hold any fleet secrets
+    rv32ima.machine.hydraDeploy.discord.secretPath = "kv/data/${config.networking.fqdn}/hydra-deploy";
 
     users.users.root.openssh = {
       authorizedPrincipals = [
@@ -108,13 +84,5 @@
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGPUAs4RQBUriBrp7rv2cepCve5eIo6uqFfgs7oPqV9Q" # 1Password -> 'Primary SSH key'
       ];
     };
-
-    services.prometheus.exporters.node.enable = true;
-
-    # tailscale only. she dials out, nothing on th internet needs 2 reach her
-    services.openssh.enable = true;
-    services.openssh.openFirewall = false;
-
-    networking.domain = "sfo.t4t.net";
   };
 }

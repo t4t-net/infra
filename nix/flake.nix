@@ -104,6 +104,10 @@
       url = "github:NixOS/nixos-hardware";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    nixos-sn2410 = {
+      url = "github:t4t-net/nixos-sn2410";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     systemd-nix = {
       url = "github:lucperkins/systemd.nix";
       inputs.nixpkgs.follows = "nixpkgs";

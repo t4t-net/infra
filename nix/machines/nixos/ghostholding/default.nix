@@ -47,32 +47,6 @@
 
     networking.hostId = "35a29483";
 
-    boot.kernel.sysctl = {
-      "net.ipv4.ip_forward" = "1";
-      "net.ipv6.conf.all.forwarding" = "1";
-      "net.ipv6.conf.default.forwarding" = "1";
-      "net.ipv6.conf.all.keep_addr_on_down" = "1";
-      "net.ipv6.conf.default.keep_addr_on_down" = "1";
-      "net.ipv4.conf.all.ignore_routes_with_linkdown" = "1";
-      "net.ipv6.conf.all.ignore_routes_with_linkdown" = "1";
-      "net.ipv4.conf.default.ignore_routes_with_linkdown" = "1";
-      "net.ipv6.conf.default.ignore_routes_with_linkdown" = "1";
-      "net.ipv4.fib_multipath_hash_policy" = "1";
-      "net.ipv6.fib_multipath_hash_policy" = "1";
-      "net.ipv6.conf.all.ndisc_notify" = "1";
-      "net.ipv6.conf.default.ndisc_notify" = "1";
-      "net.ipv4.conf.all.rp_filter" = "0";
-      "net.ipv4.conf.default.rp_filter" = "0";
-      "net.ipv4.ip_forward_update_priority" = "0";
-      "net.ipv6.route.skip_notify_on_dev_down" = "1";
-      "net.ipv4.fib_multipath_use_neigh" = "1";
-      "net.ipv6.route.max_size" = "16384";
-      "net.ipv4.neigh.default.gc_thresh2" = "8192";
-      "net.ipv6.neigh.default.gc_thresh2" = "8192";
-      "net.ipv4.neigh.default.gc_thresh3" = "8192";
-      "net.ipv6.neigh.default.gc_thresh3" = "8192";
-    };
-
     # userspace tailscale below, so leave rv32ima.machine.tailscale.enable = false nd just declare tags
     rv32ima.machine.tailscale = {
       tags = [ "tag:infra" ];

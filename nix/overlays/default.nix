@@ -40,7 +40,7 @@ let
 in
 {
   rv32ima = prev.lib.filterAttrs (
-    n: v: if system != "aarch64-darwin" && n == "luna-vm" then false else true
+    n: v: if system != "aarch64-darwin" && builtins.elem n [ "luna-vm" "rex-inbox-app" ] then false else true
   ) packagesDir;
 
   # one shared nixpkgs-unstable instance per pkgs, instead of every module importing its own

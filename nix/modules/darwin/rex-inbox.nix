@@ -15,36 +15,64 @@ let
   logFile = "${homeDir}/Library/Logs/rex-inbox.log";
 in
 {
-  options.rv32ima.services.rex-inbox.enable =
-    lib.mkEnableOption "rex-inbox hub LaunchAgent for Rex agent messaging and inbox";
-
-  config = lib.mkIf cfg.enable {
-    launchd.user.agents.rex-inbox = {
-      serviceConfig = {
-        ProgramArguments = [
-          "${rexInbox}/bin/rex-inbox"
-          "hub"
-        ];
-        EnvironmentVariables = {
-          PATH = lib.concatStringsSep ":" [
-            "${homeDir}/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
-            "/etc/profiles/per-user/${user}/bin"
-            "/run/current-system/sw/bin"
-            "/opt/homebrew/bin"
-            "/usr/local/bin"
-            "/usr/bin"
-            "/bin"
-            "/usr/sbin"
-            "/sbin"
-          ];
-        };
-        RunAtLoad = true;
-        KeepAlive = true;
-        ThrottleInterval = 10;
-        ProcessType = "Interactive";
-        StandardOutPath = logFile;
-        StandardErrorPath = logFile;
-      };
+  options.rv32ima.services.rex-inbox = {
+    enable = lib.mkEnableOption "rex-inbox hub LaunchAgent for Rex agent messaging and inbox";
+    app.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Install and auto-start the native Rex Inbox.app menu bar app";
     };
   };
+
+  config = lib.mkIf cfg.enable (
+    lib.mkMerge [
+      {
+        launchd.user.agents.rex-inbox = {
+          serviceConfig = {
+            ProgramArguments = [
+              "${rexInbox}/bin/rex-inbox"
+              "hub"
+            ];
+            EnvironmentVariables = {
+              PATH = lib.concatStringsSep ":" [
+                "${homeDir}/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
+                "/etc/profiles/per-user/${user}/bin"
+                "/run/current-system/sw/bin"
+                "/opt/homebrew/bin"
+                "/usr/local/bin"
+                "/usr/bin"
+                "/bin"
+                "/usr/sbin"
+                "/sbin"
+              ];
+            };
+            RunAtLoad = true;
+            KeepAlive = true;
+            ThrottleInterval = 10;
+            ProcessType = "Interactive";
+            StandardOutPath = logFile;
+            StandardErrorPath = logFile;
+          };
+        };
+      }
+      (lib.mkIf cfg.app.enable {
+        # nix-darwin rsyncs .app bundles from systemPackages into /Applications/Nix Apps/
+        # so macOS never slaps com.apple.macl onto /nix/store
+        environment.systemPackages = [ pkgs.rv32ima.rex-inbox-app ];
+
+        # point launchd at the stable /Applications/Nix Apps/ path (same pattern as aerospace.nix)
+        launchd.user.agents.rex-inbox-app = {
+          serviceConfig = {
+            ProgramArguments = [
+              "/Applications/Nix Apps/Rex Inbox.app/Contents/MacOS/RexInbox"
+            ];
+            RunAtLoad = true;
+            KeepAlive = true;
+            ThrottleInterval = 10;
+            ProcessType = "Interactive";
+          };
+        };
+      })
+    ]
+  );
 }

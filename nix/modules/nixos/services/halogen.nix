@@ -69,7 +69,7 @@ in
     # iris's key (shared w llama-cpp) nd ellie's claude-halogen key. halogen takes them comma-separated
     # nd gives each key its own prompt cache, so a long claude code session cant evict iris's prefix
     rv32ima.secrets.templates."halogen/api-keys" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/llama-cpp" -}}{{ .Data.data.api_key }},{{ .Data.data.ellie_api_key }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/llama-cpp" -}}{{ .Data.data.api_key }},{{ .Data.data.ellie_api_key }}{{- end -}}'';
       restartUnits = [ "podman-halogen.service" ];
     };
 

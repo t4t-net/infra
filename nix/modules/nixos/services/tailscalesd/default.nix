@@ -1,7 +1,7 @@
 { config, ... }: {
   config = {
     rv32ima.secrets.templates."tailscalesd/environment" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/tailscalesd" -}}{{ .Data.data.environment }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/tailscalesd" -}}{{ .Data.data.environment }}{{- end -}}'';
       restartUnits = [ "podman-tailscalesd.service" ];
     };
 

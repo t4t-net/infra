@@ -16,14 +16,14 @@
     ];
 
     rv32ima.secrets.templates."grafana/client_secret" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/grafana" -}}{{ .Data.data.client_secret }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/grafana" -}}{{ .Data.data.client_secret }}{{- end -}}'';
       owner = config.users.users.grafana.name;
       group = config.users.users.grafana.group;
       restartUnits = [ "grafana.service" ];
     };
 
     rv32ima.secrets.templates."grafana/secret_key" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/grafana" -}}{{ .Data.data.secret_key }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/grafana" -}}{{ .Data.data.secret_key }}{{- end -}}'';
       owner = config.users.users.grafana.name;
       group = config.users.users.grafana.group;
       restartUnits = [ "grafana.service" ];

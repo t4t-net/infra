@@ -26,7 +26,7 @@ in
 
     secretPath = lib.mkOption {
       type = lib.types.str;
-      default = "kv/data/shared/tailscale-acl";
+      default = "kv/data/${config.networking.fqdn}/tailscale-acl";
       description = "OpenBao KV v2 data path holding `policy` (HuJSON), `oauth_client_id`, and `oauth_client_secret`.";
     };
 

@@ -125,6 +125,7 @@ in
       serviceConfig = {
         Type = "oneshot";
         UMask = "0077";
+        # uses its own dedicated `secrets` cert role (raft-snapshot only) rather than `fleet`
         ExecStart = pkgs.writeShellScript "openbao-raft-snapshot" ''
           set -euo pipefail
           export BAO_TOKEN="$(${pkgs.openbao}/bin/bao login \

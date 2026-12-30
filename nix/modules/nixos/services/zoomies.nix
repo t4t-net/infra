@@ -134,12 +134,12 @@ in
     # th same secrets hydra uses, under their own names so zoomies can own its copies. th signing key
     # is wat makes cache.t4t.net trust th paths, so its only readable by zoomies
     rv32ima.secrets.templates."zoomies/r2" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/zoomies" -}}{{ .Data.data.r2 }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/zoomies" -}}{{ .Data.data.r2 }}{{- end -}}'';
       owner = "zoomies";
       group = "zoomies";
     };
     rv32ima.secrets.templates."zoomies/nix-signing-key" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/zoomies" -}}{{ .Data.data.nix_signing_key }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/zoomies" -}}{{ .Data.data.nix_signing_key }}{{- end -}}'';
       owner = "zoomies";
       group = "zoomies";
     };

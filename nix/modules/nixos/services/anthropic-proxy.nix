@@ -29,7 +29,7 @@ in
     # from her container) — she can use this proxy all she wants, she just cant walk off w th key
     rv32ima.secrets.templates."anthropic-proxy/key.conf" = {
       contents = ''
-        {{- with secret "kv/data/${config.networking.hostName}/anthropic-proxy" -}}
+        {{- with secret "kv/data/${config.networking.fqdn}/anthropic-proxy" -}}
         proxy_set_header x-api-key "{{ .Data.data.api_key }}";
         {{- end -}}
       '';

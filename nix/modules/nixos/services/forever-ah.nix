@@ -97,7 +97,7 @@ in
   config = {
     rv32ima.secrets.templates."forever-ah/env" = {
       contents = ''
-        {{- with secret "kv/data/${config.networking.hostName}/forever-ah" -}}
+        {{- with secret "kv/data/${config.networking.fqdn}/forever-ah" -}}
         BNET_CLIENT_ID={{ .Data.data.client_id }}
         BNET_CLIENT_SECRET={{ .Data.data.client_secret }}
         {{- end -}}
@@ -105,7 +105,7 @@ in
     };
 
     rv32ima.secrets.templates."forever-ah/discord-webhook" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/forever-ah" -}}{{ .Data.data.discord_webhook }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/forever-ah" -}}{{ .Data.data.discord_webhook }}{{- end -}}'';
     };
 
     # each scrape rewrites data.json, so th page is never more than an hour behind blizz, then

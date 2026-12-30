@@ -2,7 +2,7 @@
 {
   config = {
     rv32ima.secrets.templates."unpackerr/environment" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/unpackerr" -}}{{ .Data.data.environment }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/unpackerr" -}}{{ .Data.data.environment }}{{- end -}}'';
       restartUnits = [ "podman-unpackerr.service" ];
     };
 

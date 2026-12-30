@@ -56,7 +56,7 @@ in
     # BROWSERBASE_PROJECT_ID as dotenv lines, plus OPENAI_API_KEY, which is th llama-server key 4 th
     # fallback below. th anthropic key lives in anthropic-proxy, this all lands in her .env
     rv32ima.secrets.templates."hermes/env" = {
-      contents = ''{{- with secret "kv/data/${config.networking.hostName}/hermes" -}}{{ .Data.data.env }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/hermes" -}}{{ .Data.data.env }}{{- end -}}'';
       restartUnits = [ "hermes-agent.service" ];
     };
 

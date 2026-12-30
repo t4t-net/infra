@@ -86,7 +86,7 @@
     rv32ima.secrets.enable = true;
 
     rv32ima.secrets.templates."cratehound/bandcamp-identity-cookie" = {
-      contents = ''{{- with secret "kv/data/pawpatch/cratehound" -}}{{ .Data.data.bandcamp_identity_cookie }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/cratehound" -}}{{ .Data.data.bandcamp_identity_cookie }}{{- end -}}'';
       owner = "lidarr";
       group = "lidarr";
       restartUnits = [ "cratehound.service" ];

@@ -117,7 +117,7 @@
     ];
 
     rv32ima.secrets.templates."nix/github-access-token" = {
-      contents = ''{{- with secret "kv/data/psychoboost/nix" -}}{{ .Data.data.github_access_token }}{{- end -}}'';
+      contents = ''{{- with secret "kv/data/${config.networking.fqdn}/nix" -}}{{ .Data.data.github_access_token }}{{- end -}}'';
       # We want this world-readable, since it only provides read-only access to public
       # repositories and nothing more.
       mode = "0444";

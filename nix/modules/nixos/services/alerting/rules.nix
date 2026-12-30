@@ -458,6 +458,102 @@
     }
 
     {
+      name = "nocturne";
+      rules = [
+        {
+          alert = "NocturnePodDown";
+          expr = ''up{job="nocturne"} == 0'';
+          "for" = "5m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "Nocturne Pod 4 daemon (eight-pod:3000) is unreachable";
+            description = "vmagent hasn't been able to scrape eight-pod:3000/metrics for 5 minutes.";
+          };
+        }
+        {
+          alert = "NocturneFrozenLinkDown";
+          expr = ''nocturne_hardware_frozen_link_up{job="nocturne"} == 0'';
+          "for" = "3m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "Pod 4 Frozen thermal MCU UART link is down";
+            description = "Nocturne lost serial communication with the Frozen thermal MCU for >3 minutes.";
+          };
+        }
+        {
+          alert = "NocturneSensorLinkDown";
+          expr = ''nocturne_hardware_sensor_link_up{job="nocturne"} == 0'';
+          "for" = "3m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "Pod 4 cover Sensor MCU UART link is down";
+            description = "Nocturne lost serial communication with the cover Sensor MCU for >3 minutes.";
+          };
+        }
+        {
+          alert = "NocturneWaterTankMissing";
+          expr = ''nocturne_hardware_water_tank_present{job="nocturne"} == 0'';
+          "for" = "10m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "Pod 4 water tank is unseated/missing";
+            description = "Pod 4 Frozen MCU reports water tank removed for >10 minutes.";
+          };
+        }
+        {
+          alert = "NocturneWaterLow";
+          expr = ''nocturne_hardware_capwater_level_ratio{job="nocturne"} < 0.15'';
+          "for" = "30m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "Pod 4 water tank is low ({{ $value | humanizePercentage }})";
+            description = "Pod 4 capacitive water level has been below 15% for 30 minutes — time for a refill.";
+          };
+        }
+        {
+          alert = "NocturneHeatsinkHot";
+          expr = ''nocturne_hardware_heatsink_temp_celsius{job="nocturne"} > 55'';
+          "for" = "5m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "Pod 4 heatsink is hot ({{ $value }}C)";
+            description = "Pod 4 shared Peltier heatsink has been above 55C (safety limit 62C) for 5 minutes — check hub vents/fans.";
+          };
+        }
+        {
+          alert = "NocturneBrainPodDisconnected";
+          expr = ''nocturne_brain_pod_ws_connected{job="nocturne-brain"} == 0'';
+          "for" = "5m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "nocturne-brain disconnected from eight-pod /ws/raw";
+            description = "Companion brain on {{ $labels.host }} hasn't been connected to eight-pod's raw telemetry stream for 5 minutes.";
+          };
+        }
+        {
+          alert = "NocturneBrainHealthError";
+          expr = ''nocturne_brain_health_has_token{job="nocturne-brain"} == 1 and nocturne_brain_health_error{job="nocturne-brain"} == 1'';
+          "for" = "30m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "nocturne-brain Google Health sync error ({{ $labels.side }} side)";
+            description = "Google Health background sync for {{ $labels.side }} side has been in error state for 30 minutes (OAuth token expired?).";
+          };
+        }
+        {
+          alert = "NocturneRecorderArchiveStale";
+          expr = ''(nocturne_recorder_latest_archive_mtime_timestamp_seconds{job="nocturne-brain"} > 0) and ((time() - nocturne_recorder_latest_archive_mtime_timestamp_seconds{job="nocturne-brain"}) > 300)'';
+          "for" = "10m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "nocturne-recorder raw telemetry archive is stale";
+            description = "Newest raw .jsonl.gz archive hasn't been flushed in {{ $value | humanizeDuration }} (recorder normally flushes every 60s).";
+          };
+        }
+      ];
+    }
+
+    {
       name = "backups";
       rules = [
         {

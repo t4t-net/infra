@@ -102,13 +102,13 @@ in
         (pkgs.writeShellScriptBin "pi-vm" ''exec ${lunaVm}/bin/luna-vm --pi "$@"'')
         (pkgs.writeShellScriptBin "herdr-vm" ''exec ${lunaVm}/bin/luna-vm --herdr "$@"'')
         # claude code on halogen (svc:llm on experimental-skin) instead of anthropic. th key is ellie's own
-        # (ellie-api-key in experimental-skin's sops), so halogen gives it a prompt cache separate from iris's
+        # (ellie_api_key in bao kv/experimental-skin.home.t4t.net/llama-cpp), so halogen gives it a prompt cache separate from iris's
         (pkgs.writeShellApplication {
           name = "claude-halogen";
           text = ''
             key_file="''${XDG_CONFIG_HOME:-$HOME/.config}/halogen/api-key"
             if [[ ! -r "$key_file" ]]; then
-              echo "claude-halogen: no key at $key_file (ellie-api-key in experimental-skin's llama-cpp.yaml)" >&2
+              echo "claude-halogen: no key at $key_file (ellie_api_key in bao kv/experimental-skin.home.t4t.net/llama-cpp)" >&2
               exit 1
             fi
             unset ANTHROPIC_API_KEY

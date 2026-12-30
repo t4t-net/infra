@@ -12,6 +12,53 @@ let
   readyTarget = certCfg.readyTarget;
   secretsDir = "${cfg.stateDir}/secrets";
 
+  # On impermanent hosts (bare-metal ZFS rollback + microvms), /persist is mounted in initrd
+  # (neededForBoot = true) while the bind mount for stateDir happens later under systemd.
+  # Pointing hashedPasswordFile at the /persist backing path lets stage-2 activationScripts.users
+  # populate /etc/shadow immediately on boot (even offline or in emergency mode).
+  stateDirMount = config.fileSystems.${cfg.stateDir} or null;
+  bootSecretsDir =
+    if
+      stateDirMount != null
+      && (config.fileSystems."/persist".neededForBoot or false)
+      && lib.hasPrefix "/persist/" (toString stateDirMount.device)
+    then
+      "${toString stateDirMount.device}/secrets"
+    else
+      secretsDir;
+
+  # Serialized with flock so concurrent OpenBao template renders (root/ellie/chloe all reading
+  # kv/data/shared/users at once) never collide on /etc/shadow's lock and silently drop updates.
+  syncUserPasswords = pkgs.writeShellScript "sync-user-passwords" ''
+    set -euo pipefail
+    exec 9>/run/sync-user-passwords.lock
+    ${pkgs.util-linux}/bin/flock 9
+
+    input=""
+    ${lib.concatStringsSep "\n" (
+      lib.mapAttrsToList (
+        user: _:
+        let
+          pwPath = "${secretsDir}/users/${user}/password";
+        in
+        ''
+          if [ -s ${lib.escapeShellArg pwPath} ]; then
+            hash="$(${pkgs.coreutils}/bin/head -n 1 ${lib.escapeShellArg pwPath} | ${pkgs.coreutils}/bin/tr -d '\r\n')"
+            if [[ "$hash" == \$* ]]; then
+              input+=${lib.escapeShellArg "${user}:"}"$hash"$'\n'
+            else
+              echo "sync-user-passwords: skipping ${user}: invalid hash in ${pwPath}" >&2
+            fi
+          fi
+        ''
+      ) cfg.userPasswords
+    )}
+
+    if [ -n "$input" ]; then
+      printf '%s' "$input" | ${pkgs.shadow}/bin/chpasswd -e
+    fi
+  '';
+
   mkPostRender =
     name: tmpl:
     let
@@ -165,6 +212,30 @@ in
       description = "How often OpenBao Agent polls static KV secrets for rotation";
     };
 
+    userPasswords = lib.mkOption {
+      default = { };
+      description = "Users whose hashed passwords are rendered from OpenBao and synced into /etc/shadow";
+      type = lib.types.attrsOf (
+        lib.types.submodule (
+          { name, ... }:
+          {
+            options = {
+              secretPath = lib.mkOption {
+                type = lib.types.str;
+                default = "kv/data/shared/users";
+                description = "OpenBao KV v2 data path containing the user's password hash";
+              };
+              key = lib.mkOption {
+                type = lib.types.str;
+                default = "${name}_password";
+                description = "Field name within the OpenBao secret";
+              };
+            };
+          }
+        )
+      );
+    };
+
     templates = lib.mkOption {
       default = { };
       description = "OpenBao Agent templates rendered to persisted files on disk";
@@ -217,6 +288,18 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    rv32ima.secrets.templates = lib.mapAttrs' (
+      user: pw:
+      lib.nameValuePair "users/${user}/password" {
+        contents = ''{{- with secret "${pw.secretPath}" -}}{{ .Data.data.${pw.key} }}{{- end -}}'';
+        postCommands = [ "${syncUserPasswords}" ];
+      }
+    ) cfg.userPasswords;
+
+    users.users = lib.mapAttrs (user: _: {
+      hashedPasswordFile = "${bootSecretsDir}/users/${user}/password";
+    }) cfg.userPasswords;
+
     rv32ima.machine.impermanence.extraPersistDirectories =
       [
         {
@@ -290,6 +373,24 @@ in
               [ readyTarget ]
             else
               [ "multi-user.target" ];
+        };
+
+        systemd-nix.units."sync-user-passwords.service" = lib.mkIf (cfg.userPasswords != { }) {
+          Unit = {
+            Description = "Sync persisted user password hashes into /etc/shadow";
+            After = [ "local-fs.target" ];
+            Before = [
+              "systemd-user-sessions.service"
+              "getty.target"
+              "sshd.service"
+            ];
+          };
+          Service = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = "${syncUserPasswords}";
+          };
+          Install.WantedBy = [ "multi-user.target" ];
         };
   };
 }

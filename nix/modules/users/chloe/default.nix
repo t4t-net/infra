@@ -1,22 +1,9 @@
 {
-  pkgs,
-  options,
-  config,
-  lib,
   ...
 }:
-let
-  useBao = config.rv32ima.secrets.enable;
-  pwPath = config.rv32ima.secrets.templates."users/chloe/password".path;
-in
 {
   config = {
-    rv32ima.secrets.templates."users/chloe/password" = lib.mkIf useBao {
-      contents = ''{{- with secret "kv/data/shared/users" -}}{{ .Data.data.chloe_password }}{{- end -}}'';
-      postCommands = [
-        ''printf 'chloe:%s\n' "$(${pkgs.coreutils}/bin/cat ${lib.escapeShellArg pwPath})" | ${pkgs.shadow}/bin/chpasswd -e''
-      ];
-    };
+    rv32ima.secrets.userPasswords.chloe = { };
 
     users.users."chloe" = {
       openssh.authorizedKeys.keys = [
@@ -30,8 +17,6 @@ in
         "trusted"
       ];
       isNormalUser = true;
-      hashedPasswordFile = lib.mkIf useBao pwPath;
     };
   };
-
 }

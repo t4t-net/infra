@@ -85,15 +85,27 @@ let
           "$(<"$DISCORD_WEBHOOK_FILE")" >/dev/null
       }
 
+      nixos_release() {
+        if [[ -r $1/nixos-version ]]; then
+          cut -d. -f1,2 "$1/nixos-version"
+        fi
+      }
+
       # wat this tick ended up as, 4 node_exporter. tmp + mv so it never serves half a file.
       # never fails th tick: metrics r nice 2 have, deploys r th job
       write_metrics() {
-        local ok=$1 switching=$2 reboot=0 f
+        local ok=$1 switching=$2 reboot=0 f staged booted_rel staged_rel
+        staged=$(readlink -f /nix/var/nix/profiles/system 2>/dev/null || readlink -f /run/current-system)
         for f in kernel initrd kernel-modules; do
-          if [[ $(readlink -f "/run/booted-system/$f") != $(readlink -f "/run/current-system/$f") ]]; then
+          if [[ $(readlink -f "/run/booted-system/$f") != $(readlink -f "$staged/$f") ]]; then
             reboot=1
           fi
         done
+        booted_rel=$(nixos_release /run/booted-system)
+        staged_rel=$(nixos_release "$staged")
+        if [[ -n $booted_rel && -n $staged_rel && $booted_rel != "$staged_rel" ]]; then
+          reboot=1
+        fi
         {
           echo "# HELP hydra_deploy_info th system this box runs nd th last one th agent applied."
           echo "# TYPE hydra_deploy_info gauge"
@@ -174,29 +186,51 @@ let
         version=''${path#/nix/store/*-nixos-system-"$HOST"-}
         build_link="[$build_id](<${buildUrl}>)"
 
+        current_release=$(nixos_release /run/current-system)
+        target_release=$(nixos_release "$path")
+        # major NixOS release bumps (e.g. 26.05 -> 26.11) cross glibc/systemd/zfs ABI boundaries;
+        # stage them for the next reboot with `boot` instead of hot-switching live.
+        switch_action=switch
+        if [[ -n $current_release && -n $target_release && $current_release != "$target_release" ]]; then
+          switch_action=boot
+          echo "NixOS release change ($current_release -> $target_release), using switch-to-configuration boot"
+        fi
+
         write_metrics 1 1
         # a transient unit, so the switch has its own lifetime that switch-to-configuration can't
         # stop out from under itself. a fixed name doubles as a lock
         if systemd-run --unit=hydra-deploy-switch --collect --wait --quiet --service-type=exec \
           -E LOCALE_ARCHIVE -E NIXOS_INSTALL_BOOTLOADER= \
-          "$path/bin/switch-to-configuration" switch; then
-          discord "**$HOST** switched to ${build} $build_link ($version)" ||
-            echo "couldn't ping discord about the switch" >&2
+          "$path/bin/switch-to-configuration" "$switch_action"; then
+          if [[ $switch_action == boot ]]; then
+            discord "**$HOST** staged ${build} $build_link ($version) for next reboot (NixOS $current_release -> $target_release)" ||
+              echo "couldn't ping discord about the staged boot" >&2
+          else
+            discord "**$HOST** switched to ${build} $build_link ($version)" ||
+              echo "couldn't ping discord about the switch" >&2
+          fi
         else
-          discord "**$HOST** failed to switch to ${build} $build_link ($version), check \`journalctl -u hydra-deploy-switch\`" ||
+          discord "**$HOST** failed to $switch_action to ${build} $build_link ($version), check \`journalctl -u hydra-deploy-switch\`" ||
             echo "couldn't ping discord about the failed switch" >&2
           exit 1
         fi
       fi
 
-      # checked every tick, not just after a deploy, so a kernel bump that landed outside the
-      # window gets its reboot in the next one
+      # checked every tick, not just after a deploy, so a kernel or release bump that landed outside
+      # the window gets its reboot in the next one. compare against the system profile (not just
+      # /run/current-system) so `switch-to-configuration boot` triggers reboot tracking too.
+      staged=$(readlink -f /nix/var/nix/profiles/system 2>/dev/null || readlink -f /run/current-system)
+      booted_release=$(nixos_release /run/booted-system)
+      staged_release=$(nixos_release "$staged")
       needs_reboot=false
       for f in kernel initrd kernel-modules; do
-        if [[ $(readlink -f "/run/booted-system/$f") != $(readlink -f "/run/current-system/$f") ]]; then
+        if [[ $(readlink -f "/run/booted-system/$f") != $(readlink -f "$staged/$f") ]]; then
           needs_reboot=true
         fi
       done
+      if [[ -n $booted_release && -n $staged_release && $booted_release != "$staged_release" ]]; then
+        needs_reboot=true
+      fi
 
       if [[ $needs_reboot == true ]]; then
         now=$(date +%H:%M)
@@ -210,19 +244,21 @@ let
           in_window=true
         fi
 
-        # once per pending kernel, not once per tick. /run is a tmpfs, so the reboot itself clears
-        # this, and a second kernel bump before then pings again
-        pending=$(readlink -f /run/current-system/{kernel,initrd,kernel-modules} | sha256sum | cut -d' ' -f1)
+        # once per pending kernel/release, not once per tick. /run is a tmpfs, so the reboot itself
+        # clears this, and a second bump before then pings again
+        pending=$({ readlink -f "$staged"/{kernel,initrd,kernel-modules}; echo "$staged_release"; } | sha256sum | cut -d' ' -f1)
         notified=/run/hydra-deploy/reboot-notified
         if [[ -n $DISCORD_WEBHOOK_FILE && $(cat "$notified" 2>/dev/null || true) != "$pending" ]]; then
           booted_kernel=$(basename "$(dirname "$(readlink -f /run/booted-system/kernel)")")
-          new_kernel=$(basename "$(dirname "$(readlink -f /run/current-system/kernel)")")
+          new_kernel=$(basename "$(dirname "$(readlink -f "$staged/kernel")")")
           if [[ $ALLOW_REBOOT == true ]]; then
             plan="rebooting itself between $WINDOW_LOWER and $WINDOW_UPPER"
           else
             plan="won't reboot itself, someone has to do it by hand"
           fi
-          if [[ $booted_kernel == "$new_kernel" ]]; then
+          if [[ -n $booted_release && -n $staged_release && $booted_release != "$staged_release" ]]; then
+            what="staged NixOS $staged_release (booted $booted_release, kernel ''${new_kernel#*-})"
+          elif [[ $booted_kernel == "$new_kernel" ]]; then
             what="same kernel (''${new_kernel#*-}), but a new initrd or kernel modules"
           else
             what="booted ''${booted_kernel#*-}, now has ''${new_kernel#*-}"
@@ -236,10 +272,10 @@ let
         fi
 
         if [[ $ALLOW_REBOOT == true && $in_window == true ]]; then
-          echo "kernel changed since boot, rebooting"
+          echo "reboot required (kernel or NixOS release changed since boot), rebooting"
           systemctl reboot
         else
-          echo "kernel changed since boot, reboot pending (allowReboot=$ALLOW_REBOOT, window $WINDOW_LOWER-$WINDOW_UPPER)"
+          echo "reboot required (kernel or NixOS release changed since boot), pending (allowReboot=$ALLOW_REBOOT, window $WINDOW_LOWER-$WINDOW_UPPER)"
         fi
       fi
     '';

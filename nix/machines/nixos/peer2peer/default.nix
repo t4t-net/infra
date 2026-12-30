@@ -118,6 +118,7 @@
       copyparty.enable = true;
       nocturneRecorder.enable = true;
       nocturneBrain.enable = true;
+      ynabBackup.enable = true;
       cratehound = {
         enable = true;
         bandcampCookieFile = config.rv32ima.secrets.templates."cratehound/bandcamp-identity-cookie".path;

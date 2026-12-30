@@ -24,7 +24,7 @@
       src="''${srcs[0]}"
       ext="''${src##*.pkg}"
       mkdir -p "$out/lib/firmware/intel/ice/ddp"
-      ln -s "$src" "$out/lib/firmware/intel/ice/ddp/ice-507c6fffff3d8403.pkg$ext"
+      cp "$src" "$out/lib/firmware/intel/ice/ddp/ice-507c6fffff3d8403.pkg$ext"
     '')
   ];
 

@@ -159,6 +159,14 @@ in
               labels.component = "vmalert";
             }
             {
+              targets = [ "127.0.0.1:8881" ];
+              labels.component = "vmalert-logs";
+            }
+            {
+              targets = [ "127.0.0.1:9428" ];
+              labels.component = "victorialogs";
+            }
+            {
               targets = [ "127.0.0.1:9093" ];
               labels.component = "alertmanager";
             }

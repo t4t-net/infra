@@ -22,6 +22,7 @@
       enable = true;
       proxy = "http://localhost:1055";
     };
+    rv32ima.machine.logShipper.proxy = "http://localhost:1055";
 
     services.getty.autologinUser = "root";
 

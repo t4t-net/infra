@@ -31,6 +31,9 @@
 
     services.grafana.enable = true;
     services.grafana.package = pkgs.unstable.grafana;
+    services.grafana.declarativePlugins = [
+      pkgs.grafanaPlugins.victoriametrics-logs-datasource
+    ];
     services.grafana.settings = {
       server = {
         root_url = "https://grafana.tail09d5b.ts.net";
@@ -72,6 +75,13 @@
         isDefault = true;
         url = "http://127.0.0.1:8428";
         jsonData.manageAlerts = true;
+      }
+      {
+        name = "VictoriaLogs";
+        uid = "victorialogs";
+        type = "victoriametrics-logs-datasource";
+        access = "proxy";
+        url = "http://127.0.0.1:9428";
       }
       {
         name = "Alertmanager";

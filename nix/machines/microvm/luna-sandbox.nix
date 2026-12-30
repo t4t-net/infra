@@ -24,7 +24,7 @@
     microvm = {
       hypervisor = "vfkit";
       vmHostPackages = inputs.nixpkgs.legacyPackages.aarch64-darwin;
-      vcpu = 4;
+      vcpu = 6;
       mem = 8192;
       vfkit.rosetta.enable = true;
 
@@ -71,6 +71,22 @@
       ];
 
       writableStoreOverlay = "/nix/.rw-store";
+    };
+
+    # compressed in-RAM swap so big nix evals + multiple agents dont thrash page cache at 8G
+    zramSwap = {
+      enable = true;
+      memoryPercent = 50;
+    };
+
+    # keep interactive herdr / ssh responsive wen nix copies flakes over virtiofs or builds
+    nix = {
+      daemonCPUSchedPolicy = "idle";
+      daemonIOSchedClass = "idle";
+      settings = {
+        max-jobs = 2;
+        cores = 2;
+      };
     };
 
     # Persist /home/luna and writable /nix/store overlay on the ext4 volume.
@@ -245,6 +261,8 @@
       wantedBy = [ "multi-user.target" ];
       serviceConfig = {
         ExecStart = "${pkgs.socat}/bin/socat VSOCK-LISTEN:2222,reuseaddr,fork TCP:127.0.0.1:22";
+        Nice = -5;
+        CPUWeight = 200;
         Restart = "always";
         RestartSec = "1s";
       };

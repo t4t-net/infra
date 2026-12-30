@@ -583,6 +583,26 @@
         "type": "github"
       }
     },
+    "nixos-sn2410": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798654118,
+        "narHash": "sha256-flFFeQTA9QABVE7ifOupS3kS1ssjrANQWS9BDze8/dg=",
+        "owner": "t4t-net",
+        "repo": "nixos-sn2410",
+        "rev": "59875b0d67efb384a969e572d68d8a324d3ebdde",
+        "type": "github"
+      },
+      "original": {
+        "owner": "t4t-net",
+        "repo": "nixos-sn2410",
+        "type": "github"
+      }
+    },
     "nixos-wsl": {
       "inputs": {
         "flake-compat": "flake-compat_2",
@@ -867,6 +887,7 @@
         "nix-darwin": "nix-darwin",
         "nix-homebrew": "nix-homebrew",
         "nixos-hardware": "nixos-hardware",
+        "nixos-sn2410": "nixos-sn2410",
         "nixos-wsl": "nixos-wsl",
         "nixpkgs": "nixpkgs_2",
         "nixpkgs-darwin": "nixpkgs-darwin",

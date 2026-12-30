@@ -5,22 +5,10 @@
 }:
 {
   imports = [
-    (self.lib.nixosModule "nixos/digitalocean-image")
-    (self.lib.nixosModule "nixos/home-manager")
-    (self.lib.nixosModule "nixos/update-dotfiles")
-    (self.lib.nixosModule "nixos/machine-certificate")
-    (self.lib.nixosModule "nixos/impermanence")
-    (self.lib.nixosModule "nixos/backup")
-    (self.lib.nixosModule "nixos/services/tailscale")
-    (self.lib.nixosModule "nixos/services/grafana")
-    (self.lib.nixosModule "nixos/services/victoria-metrics")
-    (self.lib.nixosModule "nixos/services/victoria-logs")
-    (self.lib.nixosModule "nixos/services/tailscalesd")
-    (self.lib.nixosModule "nixos/services/tsidp")
-    (self.lib.nixosModule "nixos/services/alerting")
-
-    (self.lib.nixosModule "users/root")
-    (self.lib.nixosModule "users/ellie")
+    self.nixosModules.digitalocean-image
+    self.nixosModules.home-manager
+    self.nixosModules.user-root
+    self.nixosModules.user-ellie
   ];
 
   config = {
@@ -108,7 +96,17 @@
         ];
       };
     };
+    rv32ima.machine.certificate.enable = true;
+    rv32ima.machine.updateDotfiles.enable = true;
     rv32ima.secrets.enable = true;
+
+    rv32ima.services = {
+      grafana.enable = true;
+      victoriaMetrics.enable = true;
+      victoriaLogs.enable = true;
+      tailscalesd.enable = true;
+      tsidp.enable = true;
+    };
 
     # vmalert + alertmanager -> better stack (pages + 5m dead-man's heartbeat) + dedicated #alerts discord
     rv32ima.services.alerting = {

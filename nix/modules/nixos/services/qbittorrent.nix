@@ -1,11 +1,17 @@
-{ ... }:
+{
+  config,
+  lib,
+  ...
+}:
 let
   torrentingPort = 50000;
   webuiPort = 8080;
   downloadDir = "/media/downloads/qbittorrent";
 in
 {
-  config = {
+  options.rv32ima.services.qbittorrent.enable = lib.mkEnableOption "qBittorrent client";
+
+  config = lib.mkIf config.rv32ima.services.qbittorrent.enable {
     rv32ima.machine.impermanence.extraPersistDirectories = [
       {
         path = /var/lib/qBittorrent;

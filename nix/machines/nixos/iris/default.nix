@@ -8,12 +8,7 @@
 # hash), no users/ellie, no machine-certificate, no home-manager or dotfiles
 {
   imports = [
-    (self.lib.nixosModule "nixos/digitalocean-image")
-    (self.lib.nixosModule "nixos/services/tailscale")
-    (self.lib.nixosModule "nixos/services/hermes-agent")
-    (self.lib.nixosModule "nixos/services/anthropic-proxy")
-    (self.lib.nixosModule "nixos/services/hevy-mcp")
-    (self.lib.nixosModule "nixos/services/ynab-mcp")
+    self.nixosModules.digitalocean-image
 
     ./network.nix
   ];
@@ -82,6 +77,13 @@
     rv32ima.secrets = {
       enable = true;
       authMethod = "approle";
+    };
+
+    rv32ima.services = {
+      hermesAgent.enable = true;
+      anthropicProxy.enable = true;
+      hevyMcp.enable = true;
+      ynabMcp.enable = true;
     };
 
     # no luks on th droplet, so it can reboot for kernels on its own

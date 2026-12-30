@@ -8,7 +8,9 @@ let
   port = 3737;
 in
 {
-  config = {
+  options.rv32ima.services.hevyMcp.enable = lib.mkEnableOption "read-only Hevy MCP server for iris";
+
+  config = lib.mkIf config.rv32ima.services.hevyMcp.enable {
     # HEVY_API_KEY as a dotenv line. deliberately not in hermes/env, that lands in .env inside
     # hermes' state dir, nd th whole dir is mounted in th container she runs commands in
     rv32ima.secrets.templates."hevy-mcp/env" = {

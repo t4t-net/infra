@@ -21,7 +21,9 @@ let
   };
 in
 {
-  config = {
+  options.rv32ima.services.victoriaLogs.enable = lib.mkEnableOption "VictoriaLogs SIEM log storage and ingest proxy";
+
+  config = lib.mkIf config.rv32ima.services.victoriaLogs.enable {
     services.victorialogs = {
       enable = true;
       listenAddress = "127.0.0.1:9428";

@@ -299,7 +299,7 @@
                 nixpkgs.lib.nixosSystem {
                   modules = [
                     { networking.hostName = machineName; }
-                    (self.lib.nixosModule "nixos/base")
+                    self.nixosModules.base
                     machineModule
                   ];
                   specialArgs = {
@@ -319,7 +319,7 @@
                 nix-darwin.lib.darwinSystem {
                   modules = [
                     { networking.hostName = machineName; }
-                    (self.lib.nixosModule "darwin/base")
+                    self.darwinModules.base
                     machineModule
                   ];
                   specialArgs = {
@@ -330,19 +330,39 @@
                   };
                 };
 
-              nixosModule =
-                name:
-                if builtins.pathExists ./modules/${name}/default.nix then
-                  import ./modules/${name}/default.nix
-                else if builtins.pathExists ./modules/${name}.nix then
-                  import ./modules/${name}.nix
-                else
-                  throw "NixOS module '${name}' not found in modules directory";
+            };
+
+            nixosModules = {
+              base = ./modules/nixos/base.nix;
+              digitalocean-image = ./modules/nixos/digitalocean-image.nix;
+              home-manager = ./modules/nixos/home-manager.nix;
+              home-manager-agy = ./modules/home-manager/agy.nix;
+              iso = ./modules/nixos/iso.nix;
+              microvm = ./modules/nixos/microvm.nix;
+              netboot = ./modules/nixos/netboot.nix;
+              secureboot = ./modules/nixos/secureboot.nix;
+              shared-nix-config = ./modules/shared/nix-config.nix;
+              shared-nixpkgs = ./modules/shared/nixpkgs.nix;
+              user-chloe = ./modules/users/chloe/default.nix;
+              user-ellie = ./modules/users/ellie/default.nix;
+              user-root = ./modules/users/root/default.nix;
+              vscode-server = ./modules/nixos/vscode-server.nix;
+            };
+
+            darwinModules = {
+              base = ./modules/darwin/base.nix;
+              linux-builder = ./modules/darwin/linux-builder.nix;
+              nix-socket-proxy = ./modules/darwin/nix-socket-proxy.nix;
+              rex-socket-proxy = ./modules/darwin/rex-socket-proxy.nix;
+              user-eford = ./modules/users/eford/default.nix;
+              user-ellie = ./modules/users/ellie/default.nix;
+              workstation = ./modules/darwin/workstation.nix;
             };
 
             overlays = {
               default = import ./overlays/default.nix { inherit inputs; };
               colmena = inputs.colmena.overlays.default;
+              copyparty = inputs.copyparty.overlays.default;
             };
           };
 

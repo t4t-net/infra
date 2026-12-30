@@ -1,4 +1,8 @@
-{ config, ... }:
+{
+  config,
+  lib,
+  ...
+}:
 let
   port = 3739;
 
@@ -24,7 +28,9 @@ let
   '';
 in
 {
-  config = {
+  options.rv32ima.services.anthropicProxy.enable = lib.mkEnableOption "Anthropic API key-injecting reverse proxy";
+
+  config = lib.mkIf config.rv32ima.services.anthropicProxy.enable {
     # a template cuz nginx's own config lands in th store. deliberately not in hermes/env (readable
     # from her container) — she can use this proxy all she wants, she just cant walk off w th key
     rv32ima.secrets.templates."anthropic-proxy/key.conf" = {

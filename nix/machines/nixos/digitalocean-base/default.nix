@@ -6,9 +6,8 @@
 }:
 {
   imports = [
-    (self.lib.nixosModule "nixos/digitalocean-image")
-
-    (self.lib.nixosModule "users/root")
+    self.nixosModules.digitalocean-image
+    self.nixosModules.user-root
   ];
 
   config = {

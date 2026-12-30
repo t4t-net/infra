@@ -124,6 +124,7 @@ let
 in
 {
   options = {
+    rv32ima.machine.bootstrapper.enable = lib.mkEnableOption "netboot file server";
     rv32ima.machine.bootstrapper.baseUrl = lib.mkOption {
       type = lib.types.str;
       description = "base HTTP URL of this netboot server, embedded in the dispatch iPXE script";
@@ -153,7 +154,7 @@ in
     };
   };
 
-  config = {
+  config = lib.mkIf cfg.enable {
     users.users.netboot-server = {
       isSystemUser = true;
       group = "netboot-server";

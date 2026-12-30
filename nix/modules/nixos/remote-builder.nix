@@ -20,13 +20,16 @@ let
   '';
 in
 {
-  options.rv32ima.machine.remote-builder.key = lib.mkOption {
-    type = lib.types.singleLineStr;
-    default = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHYuMJ2VhzIpdQ158PvX2SH+8HRJ3Y4nbYvzNcPuaPI+ builder@localhost";
-    description = "ssh public key for the remote build user";
+  options.rv32ima.machine.remote-builder = {
+    enable = lib.mkEnableOption "remote Nix builder SSH access";
+    key = lib.mkOption {
+      type = lib.types.singleLineStr;
+      default = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHYuMJ2VhzIpdQ158PvX2SH+8HRJ3Y4nbYvzNcPuaPI+ builder@localhost";
+      description = "ssh public key for the remote build user";
+    };
   };
 
-  config = {
+  config = lib.mkIf config.rv32ima.machine.remote-builder.enable {
     users.users.nix.openssh.authorizedKeys.keys = [
       # use nix-store for hydra which doesn't support ssh-ng
       ''restrict,command="${nix-ssh-wrapper}" ${config.rv32ima.machine.remote-builder.key}''

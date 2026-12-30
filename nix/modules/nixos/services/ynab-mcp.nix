@@ -8,7 +8,9 @@ let
   port = 3740;
 in
 {
-  config = {
+  options.rv32ima.services.ynabMcp.enable = lib.mkEnableOption "read-only YNAB MCP server for iris";
+
+  config = lib.mkIf config.rv32ima.services.ynabMcp.enable {
     # not in hermes/env, cuz thats readable from her container
     rv32ima.secrets.templates."ynab-mcp/env" = {
       contents = ''

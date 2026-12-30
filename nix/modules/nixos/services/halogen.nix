@@ -18,7 +18,9 @@ let
   port = 8731;
 in
 {
-  config = {
+  options.rv32ima.services.halogen.enable = lib.mkEnableOption "Halogen LLM inference frontend";
+
+  config = lib.mkIf config.rv32ima.services.halogen.enable {
     rv32ima.machine.impermanence.extraPersistDirectories = [
       {
         path = /var/lib/halogen;

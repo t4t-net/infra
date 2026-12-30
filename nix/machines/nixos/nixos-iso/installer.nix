@@ -8,7 +8,7 @@
 {
   imports = [
     "${modulesPath}/installer/cd-dvd/installation-cd-minimal.nix"
-    (self.lib.nixosModule "users/root")
+    self.nixosModules.user-root
   ];
 
   config = {

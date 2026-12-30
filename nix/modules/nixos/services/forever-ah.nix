@@ -94,7 +94,9 @@ let
   };
 in
 {
-  config = {
+  options.rv32ima.services.foreverAh.enable = lib.mkEnableOption "WoW Forever auction house scanner and dashboard";
+
+  config = lib.mkIf config.rv32ima.services.foreverAh.enable {
     rv32ima.secrets.templates."forever-ah/env" = {
       contents = ''
         {{- with secret "kv/data/${config.networking.fqdn}/forever-ah" -}}

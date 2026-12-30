@@ -31,7 +31,9 @@ let
   '';
 in
 {
-  config = {
+  options.rv32ima.services.nocturneBrain.enable = lib.mkEnableOption "Nocturne Bayesian thermal preference brain";
+
+  config = lib.mkIf config.rv32ima.services.nocturneBrain.enable {
     rv32ima.secrets.templates."nocturne-brain/env" = {
       contents = ''
         {{- with secret "kv/data/${config.networking.fqdn}/nocturne-brain" -}}

@@ -1,20 +1,15 @@
 {
   config,
   lib,
-  options,
   pkgs,
   ...
 }:
 let
   cfg = config.rv32ima.secrets;
-  certCfg =
-    if options ? rv32ima && options.rv32ima ? machine && options.rv32ima.machine ? certificate then
-      config.rv32ima.machine.certificate
-    else
-      null;
-  certFile = if certCfg != null then certCfg.certFile else "/var/lib/certd/fullchain.pem";
-  keyFile = if certCfg != null then certCfg.keyFile else "/var/lib/certd/key.pem";
-  readyTarget = if certCfg != null then certCfg.readyTarget else "certd-certificates-valid.target";
+  certCfg = config.rv32ima.machine.certificate;
+  certFile = certCfg.certFile;
+  keyFile = certCfg.keyFile;
+  readyTarget = certCfg.readyTarget;
   secretsDir = "${cfg.stateDir}/secrets";
 
   mkPostRender =
@@ -221,32 +216,29 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable (
-    lib.mkMerge [
-      (lib.optionalAttrs (options ? rv32ima && options.rv32ima ? machine && options.rv32ima.machine ? impermanence) {
-        rv32ima.machine.impermanence.extraPersistDirectories =
-          [
-            {
-              path = /. + cfg.stateDir;
-              mode = "0711";
-              owner = "root";
-              group = "root";
-            }
-          ]
-          ++ lib.optional (cfg.authMethod == "approle") {
-            path = /etc/openbao-agent;
-            mode = "0700";
-            owner = "root";
-            group = "root";
-          };
-      })
+  config = lib.mkIf cfg.enable {
+    rv32ima.machine.impermanence.extraPersistDirectories =
+      [
+        {
+          path = /. + cfg.stateDir;
+          mode = "0711";
+          owner = "root";
+          group = "root";
+        }
+      ]
+      ++ lib.optional (cfg.authMethod == "approle") {
+        path = /etc/openbao-agent;
+        mode = "0700";
+        owner = "root";
+        group = "root";
+      };
+
+    assertions = [
       {
-        assertions = [
-          {
-            assertion = cfg.authMethod != "cert" || (certCfg != null && certCfg.enable);
-            message = "rv32ima.secrets with authMethod = \"cert\" requires nixos/machine-certificate";
-          }
-        ];
+        assertion = cfg.authMethod != "cert" || certCfg.enable;
+        message = "rv32ima.secrets with authMethod = \"cert\" requires rv32ima.machine.certificate.enable = true";
+      }
+    ];
 
         systemd.tmpfiles.rules = [
           "d ${cfg.stateDir} 0711 root root -"
@@ -297,7 +289,5 @@ in
             UMask = "0077";
           };
         };
-      }
-    ]
-  );
+  };
 }

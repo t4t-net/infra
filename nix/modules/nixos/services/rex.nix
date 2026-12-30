@@ -11,7 +11,9 @@ let
   rexPackage = config.home-manager.users.ellie.programs.rex.package;
 in
 {
-  config = {
+  options.rv32ima.services.rex.enable = lib.mkEnableOption "Rex personal terminal server for ellie";
+
+  config = lib.mkIf config.rv32ima.services.rex.enable {
     home-manager.users.ellie = {
       imports = [ inputs.rex.homeManagerModules.default ];
 

@@ -9,8 +9,8 @@
 {
   imports = [
     inputs.microvm.nixosModules.microvm
-    (self.lib.nixosModule "shared/nix-config")
-    (self.lib.nixosModule "shared/nixpkgs")
+    self.nixosModules.shared-nix-config
+    self.nixosModules.shared-nixpkgs
   ];
 
   config = {

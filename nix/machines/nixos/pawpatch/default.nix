@@ -7,30 +7,10 @@
 }:
 {
   imports = [
-    (self.lib.nixosModule "nixos/impermanence")
-    (self.lib.nixosModule "nixos/home-manager")
-    (self.lib.nixosModule "nixos/update-dotfiles")
-    (self.lib.nixosModule "nixos/remote-builder")
-    (self.lib.nixosModule "nixos/machine-certificate")
-    (self.lib.nixosModule "nixos/backup")
-    (self.lib.nixosModule "nixos/services/tailscale")
-    (self.lib.nixosModule "nixos/services/plex")
-    (self.lib.nixosModule "nixos/services/pawpatch/copyparty")
-    (self.lib.nixosModule "nixos/services/pawpatch/soulseek")
-    (self.lib.nixosModule "nixos/services/pawpatch/vintagestory")
-    (self.lib.nixosModule "nixos/services/pawpatch/vintagestory-eval")
-    (self.lib.nixosModule "nixos/services/pawpatch/prowlarr")
-    (self.lib.nixosModule "nixos/services/pawpatch/radarr")
-    (self.lib.nixosModule "nixos/services/pawpatch/lidarr")
-    (self.lib.nixosModule "nixos/services/pawpatch/sonarr")
-    (self.lib.nixosModule "nixos/services/pawpatch/overseerr")
-    (self.lib.nixosModule "nixos/services/pawpatch/nzbget")
-    (self.lib.nixosModule "nixos/services/pawpatch/unpackerr")
-    (self.lib.nixosModule "nixos/services/cratehound")
-
-    (self.lib.nixosModule "users/root")
-    (self.lib.nixosModule "users/ellie")
-    (self.lib.nixosModule "users/chloe")
+    self.nixosModules.home-manager
+    self.nixosModules.user-root
+    self.nixosModules.user-ellie
+    self.nixosModules.user-chloe
 
     ./network.nix
     ./disk-config.nix
@@ -84,6 +64,9 @@
         hosts.pawpatch = "100.122.142.89";
       };
     };
+    rv32ima.machine.certificate.enable = true;
+    rv32ima.machine.updateDotfiles.enable = true;
+    rv32ima.machine.remote-builder.enable = true;
     rv32ima.secrets.enable = true;
 
     rv32ima.secrets.templates."cratehound/bandcamp-identity-cookie" = {
@@ -93,11 +76,99 @@
       restartUnits = [ "cratehound.service" ];
     };
 
-    rv32ima.services.cratehound = {
-      enable = true;
-      bandcampCookieFile = config.rv32ima.secrets.templates."cratehound/bandcamp-identity-cookie".path;
-      tailscaleServiceName = "pawpatch-cratehound";
+    rv32ima.services = {
+      plex.enable = true;
+      unpackerr.enable = true;
+      prowlarr = {
+        enable = true;
+        tailscaleService = "pawpatch-prowlarr";
+      };
+      radarr = {
+        enable = true;
+        tailscaleService = "pawpatch-radarr";
+      };
+      lidarr = {
+        enable = true;
+        tailscaleService = "pawpatch-lidarr";
+      };
+      sonarr = {
+        enable = true;
+        tailscaleService = "pawpatch-sonarr";
+      };
+      overseerr = {
+        enable = true;
+        tailscaleService = "pawpatch-overseerr";
+      };
+      nzbget = {
+        enable = true;
+        tailscaleService = "pawpatch-nzbget";
+        settings = { };
+      };
+      copyparty = {
+        enable = true;
+        tailscaleService = "pawpatch-fs";
+        extraSettings.u2ow = 2;
+        volumes = {
+          "/media" = {
+            path = "/media";
+            access = {
+              r = "*";
+              rwmd = [
+                "me@ellie.fm"
+                "chloeshfr@gmail.com"
+              ];
+            };
+            flags = {
+              e2d = true;
+              d2t = true;
+              fk = 4;
+              chmod_f = "755";
+              chmod_d = "755";
+            };
+          };
+          "/vintagestory" = {
+            path = "/var/lib/vintagestory";
+            access = {
+              r = "*";
+              rwmd = [
+                "me@ellie.fm"
+                "chloeshfr@gmail.com"
+              ];
+            };
+            flags = {
+              e2d = true;
+              d2t = true;
+              fk = 4;
+              gid = config.users.groups.vintagestory.gid;
+              chmod_f = "775";
+              chmod_d = "775";
+            };
+          };
+        };
+      };
+      soulseek = {
+        enable = true;
+        tailscaleService = "pawpatch-slskd";
+        description = ''
+          served to u with love from pawpatch
+
+          TWO TRANS PEOPLE PEED HERE!!!
+        '';
+        pictureFile = null;
+        enableChat = true;
+      };
+      vintagestory = {
+        enable = true;
+        eval.enable = true;
+      };
+      cratehound = {
+        enable = true;
+        bandcampCookieFile = config.rv32ima.secrets.templates."cratehound/bandcamp-identity-cookie".path;
+        tailscaleServiceName = "pawpatch-cratehound";
+      };
     };
+
+    users.groups.vintagestory.members = [ "copyparty" ];
 
     rv32ima.machine.backup = {
       enable = true;

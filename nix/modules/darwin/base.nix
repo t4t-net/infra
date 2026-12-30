@@ -11,10 +11,10 @@
 
 {
   imports = [
-    (self.lib.nixosModule "shared/nix-config")
-    (self.lib.nixosModule "shared/nixpkgs")
-    (self.lib.nixosModule "darwin/home-manager")
-    (self.lib.nixosModule "darwin/nix-homebrew")
+    ../shared/nix-config.nix
+    ../shared/nixpkgs.nix
+    ./home-manager.nix
+    ./nix-homebrew.nix
   ];
 
   nix.settings.trusted-users = [

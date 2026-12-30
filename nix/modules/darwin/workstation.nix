@@ -11,16 +11,16 @@
   };
 
   imports = [
-    (self.lib.nixosModule "darwin/aerospace")
-    (self.lib.nixosModule "darwin/ssh-askpass-gui")
-    (self.lib.nixosModule "home-manager/common")
-    (self.lib.nixosModule "home-manager/fish")
-    (self.lib.nixosModule "home-manager/ghostty")
-    (self.lib.nixosModule "home-manager/gh")
-    (self.lib.nixosModule "home-manager/neovim")
-    (self.lib.nixosModule "home-manager/jujutsu")
-    (self.lib.nixosModule "home-manager/claude-code")
-    (self.lib.nixosModule "home-manager/jjui")
+    ./aerospace.nix
+    ./ssh-askpass-gui.nix
+    ../home-manager/common.nix
+    ../home-manager/fish.nix
+    ../home-manager/ghostty.nix
+    ../home-manager/gh.nix
+    ../home-manager/neovim.nix
+    ../home-manager/jujutsu.nix
+    ../home-manager/claude-code.nix
+    ../home-manager/jjui.nix
   ];
 
   config = {

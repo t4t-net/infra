@@ -1,5 +1,12 @@
-{ config, ... }: {
-  config = {
+{
+  config,
+  lib,
+  ...
+}:
+{
+  options.rv32ima.services.tailscalesd.enable = lib.mkEnableOption "Tailscale Prometheus service discovery daemon";
+
+  config = lib.mkIf config.rv32ima.services.tailscalesd.enable {
     rv32ima.secrets.templates."tailscalesd/environment" = {
       contents = ''{{- with secret "kv/data/${config.networking.fqdn}/tailscalesd" -}}{{ .Data.data.environment }}{{- end -}}'';
       restartUnits = [ "podman-tailscalesd.service" ];

@@ -9,9 +9,9 @@
 }:
 {
   imports = [
-    (self.lib.nixosModule "darwin/workstation")
-    (self.lib.nixosModule "darwin/linux-builder")
-    (self.lib.nixosModule "users/ellie")
+    self.darwinModules.workstation
+    self.darwinModules.linux-builder
+    self.darwinModules.user-ellie
   ];
 
   config = {

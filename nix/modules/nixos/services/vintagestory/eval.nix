@@ -1,5 +1,11 @@
-{ pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
+  cfg = config.rv32ima.services.vintagestory.eval;
   evalServer = pkgs.writers.writePython3Bin "vintagestory-eval" { doCheck = false; } ''
     import os
     import subprocess
@@ -111,6 +117,16 @@ let
   '';
 in
 {
+  options.rv32ima.services.vintagestory.eval = {
+    enable = lib.mkEnableOption "Vintage Story web console / eval server";
+    tailscaleService = lib.mkOption {
+      type = lib.types.str;
+      default = "pawpatch-vs-eval";
+      description = "Tailscale service name to expose Vintage Story eval under.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
   systemd.services."vintagestory-eval" = {
     serviceConfig = {
       Type = "simple";
@@ -126,8 +142,9 @@ in
     wantedBy = [ "vintagestory.service" ];
   };
 
-  rv32ima.machine.tailscale.services.pawpatch-vs-eval = {
+  rv32ima.machine.tailscale.services.${cfg.tailscaleService} = {
     targetUnit = "vintagestory-eval.service";
     port = 4242;
+  };
   };
 }

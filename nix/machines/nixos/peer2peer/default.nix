@@ -7,33 +7,10 @@
 }:
 {
   imports = [
-    (self.lib.nixosModule "nixos/impermanence")
-    (self.lib.nixosModule "nixos/home-manager")
-    (self.lib.nixosModule "home-manager/agy")
-    (self.lib.nixosModule "nixos/update-dotfiles")
-    (self.lib.nixosModule "nixos/remote-builder")
-    (self.lib.nixosModule "nixos/bootstrapper")
-    (self.lib.nixosModule "nixos/machine-certificate")
-    (self.lib.nixosModule "nixos/backup")
-    (self.lib.nixosModule "nixos/services/soulseek")
-    (self.lib.nixosModule "nixos/services/plex")
-    (self.lib.nixosModule "nixos/services/qbittorrent")
-    (self.lib.nixosModule "nixos/services/radarr")
-    (self.lib.nixosModule "nixos/services/lidarr")
-    (self.lib.nixosModule "nixos/services/beets")
-    (self.lib.nixosModule "nixos/services/sonarr")
-    (self.lib.nixosModule "nixos/services/prowlarr")
-    (self.lib.nixosModule "nixos/services/overseerr")
-    (self.lib.nixosModule "nixos/services/unpackerr")
-    (self.lib.nixosModule "nixos/services/tailscale")
-    (self.lib.nixosModule "nixos/services/nzbget")
-    (self.lib.nixosModule "nixos/services/copyparty")
-    (self.lib.nixosModule "nixos/services/cratehound")
-    (self.lib.nixosModule "nixos/services/nocturne-recorder")
-    (self.lib.nixosModule "nixos/services/nocturne-brain")
-
-    (self.lib.nixosModule "users/root")
-    (self.lib.nixosModule "users/ellie")
+    self.nixosModules.home-manager
+    self.nixosModules.home-manager-agy
+    self.nixosModules.user-root
+    self.nixosModules.user-ellie
 
     ./network.nix
     ./disk-config.nix
@@ -50,10 +27,16 @@
       }
     ];
 
-    rv32ima.machine.bootstrapper.baseUrl = "http://peer2peer.sea.t4t.net:8787";
-    rv32ima.machine.bootstrapper.source = "zoomies";
-    rv32ima.machine.bootstrapper.clientInterface = "bond0";
-    rv32ima.machine.bootstrapper.clientNetwork = "23.190.72.0/24";
+    rv32ima.machine.certificate.enable = true;
+    rv32ima.machine.updateDotfiles.enable = true;
+    rv32ima.machine.remote-builder.enable = true;
+    rv32ima.machine.bootstrapper = {
+      enable = true;
+      baseUrl = "http://peer2peer.sea.t4t.net:8787";
+      source = "zoomies";
+      clientInterface = "bond0";
+      clientNetwork = "23.190.72.0/24";
+    };
 
     boot.loader.limine.enable = true;
     boot.loader.limine.secureBoot.enable = true;
@@ -135,9 +118,25 @@
       restartUnits = [ "cratehound.service" ];
     };
 
-    rv32ima.services.cratehound = {
-      enable = true;
-      bandcampCookieFile = config.rv32ima.secrets.templates."cratehound/bandcamp-identity-cookie".path;
+    rv32ima.services = {
+      soulseek.enable = true;
+      plex.enable = true;
+      qbittorrent.enable = true;
+      radarr.enable = true;
+      lidarr.enable = true;
+      beets.enable = true;
+      sonarr.enable = true;
+      prowlarr.enable = true;
+      overseerr.enable = true;
+      unpackerr.enable = true;
+      nzbget.enable = true;
+      copyparty.enable = true;
+      nocturneRecorder.enable = true;
+      nocturneBrain.enable = true;
+      cratehound = {
+        enable = true;
+        bandcampCookieFile = config.rv32ima.secrets.templates."cratehound/bandcamp-identity-cookie".path;
+      };
     };
 
     services.samba = {

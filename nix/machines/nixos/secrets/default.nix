@@ -11,18 +11,10 @@ let
 in
 {
   imports = [
-    (self.lib.nixosModule "nixos/digitalocean-image")
-    (self.lib.nixosModule "nixos/home-manager")
-    (self.lib.nixosModule "nixos/update-dotfiles")
-    (self.lib.nixosModule "nixos/machine-certificate")
-    (self.lib.nixosModule "nixos/impermanence")
-    (self.lib.nixosModule "nixos/backup")
-    (self.lib.nixosModule "nixos/services/tailscale")
-    (self.lib.nixosModule "nixos/services/tailscale-acl-sync")
-    (self.lib.nixosModule "nixos/services/openbao")
-
-    (self.lib.nixosModule "users/root")
-    (self.lib.nixosModule "users/ellie")
+    self.nixosModules.digitalocean-image
+    self.nixosModules.home-manager
+    self.nixosModules.user-root
+    self.nixosModules.user-ellie
   ];
 
   config = {
@@ -67,7 +59,10 @@ in
         ];
       };
     };
+    rv32ima.machine.certificate.enable = true;
+    rv32ima.machine.updateDotfiles.enable = true;
     rv32ima.secrets.enable = true;
+    rv32ima.services.openbao.enable = true;
     rv32ima.services.tailscaleAclSync.enable = true;
 
     # no luks on th droplet, so it can reboot for kernels on its own

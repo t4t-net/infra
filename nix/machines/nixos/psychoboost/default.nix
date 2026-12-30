@@ -7,19 +7,9 @@
 }:
 {
   imports = [
-    (self.lib.nixosModule "nixos/impermanence")
-    (self.lib.nixosModule "nixos/home-manager")
-    (self.lib.nixosModule "nixos/update-dotfiles")
-    (self.lib.nixosModule "nixos/remote-builder")
-    (self.lib.nixosModule "nixos/machine-certificate")
-    (self.lib.nixosModule "nixos/services/tailscale")
-    (self.lib.nixosModule "nixos/services/hydra")
-    (self.lib.nixosModule "nixos/services/zoomies")
-    (self.lib.nixosModule "nixos/services/rex")
-    (self.lib.nixosModule "nixos/services/forever-ah")
-
-    (self.lib.nixosModule "users/root")
-    (self.lib.nixosModule "users/ellie")
+    self.nixosModules.home-manager
+    self.nixosModules.user-root
+    self.nixosModules.user-ellie
 
     ./network.nix
     ./disk-config.nix
@@ -85,10 +75,18 @@
         ];
       };
     };
+    rv32ima.machine.certificate.enable = true;
+    rv32ima.machine.updateDotfiles.enable = true;
+    rv32ima.machine.remote-builder.enable = true;
     rv32ima.secrets.enable = true;
 
     # runs next 2 hydra til th fleet moves over, both publish th same signed paths 2 th same bucket
-    rv32ima.services.zoomies.enable = true;
+    rv32ima.services = {
+      hydra.enable = true;
+      zoomies.enable = true;
+      rex.enable = true;
+      foreverAh.enable = true;
+    };
 
     # luks w/o tpm2 or initrd ssh yet, so a reboot hangs at the password prompt. it still
     # switches on its own and logs "reboot pending", reboot it by hand for now

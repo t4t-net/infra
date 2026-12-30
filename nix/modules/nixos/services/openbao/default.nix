@@ -9,7 +9,9 @@ let
   rootCA = ../../../../../certificates/root-ca.crt;
 in
 {
-  config = {
+  options.rv32ima.services.openbao.enable = lib.mkEnableOption "OpenBao secrets server";
+
+  config = lib.mkIf config.rv32ima.services.openbao.enable {
     # piggyback on certd's machine cert so we don't race on :80
     rv32ima.machine.certificate = {
       extraDomainNames = [

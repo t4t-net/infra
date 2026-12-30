@@ -36,10 +36,10 @@
       ShutdownWatchdogSec = "15m";
     };
 
-    services.journald.extraConfig = ''
-      SystemMaxUse=2G
-      MaxRetentionSec=3month
-    '';
+    services.journald.settings.Journal = {
+      SystemMaxUse = "2G";
+      MaxRetentionSec = "3month";
+    };
 
     services.openssh.extraConfig = ''
       TrustedUserCAKeys ${../../../certificates/ssh-user-ca.pub}
@@ -153,6 +153,9 @@
     networking.networkmanager.enable = lib.mkForce false;
     systemd.services.NetworkManager-wait-online.enable = false;
     systemd.network.wait-online.enable = false;
+
+    # Adopt 26.11's safer ZFS default explicitly (all ZFS hosts have static networking.hostId)
+    boot.zfs.forceImportRoot = lib.mkDefault false;
 
     nixpkgs.hostPlatform = vars'.system;
     system.stateVersion = vars'.stateVersion;

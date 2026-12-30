@@ -23,7 +23,7 @@ terraform/            AWS (KMS for step-ca) and OpenBao roles/policies
 | --- | --- | --- |
 | `ghostholding` | Seattle colo (KOMO) | Mellanox SN2410 ToR switch/router running NixOS, BGP uplink, LACP LAGs, VLANs, DHCP/PXE |
 | `peer2peer` | Seattle colo | Minisforum MS-01 (E810-XXVDA2 2x25G active-active VF-LAG), cattle microVM host, media stack, iPXE bootstrapper |
-| `psychoboost` | Seattle colo | Build/deploy server (`hydra`, `zoomies`, `rex`, `forever-ah`) |
+| `psychoboost` | Seattle colo | Build/deploy server (`zoomies`, `rex`, `forever-ah`) |
 | `pawpatch` | Seattle colo | Media/storage host |
 | `cert-authority` | DigitalOcean | `step-ca` internal X.509 + SSH CA backed by AWS KMS + PostgreSQL |
 | `secrets` | DigitalOcean | OpenBao (Raft) + `tailscale-acl-sync` reconciler |

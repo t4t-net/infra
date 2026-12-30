@@ -6,6 +6,7 @@
 }:
 let
   cfg = config.rv32ima.machine.backup;
+  hostName = config.networking.hostName;
   fqdn = config.networking.fqdn;
 
   secretOpts = {
@@ -14,13 +15,21 @@ let
     mode = "0440";
   };
 
+  sshKeyOpts = {
+    owner = config.users.users."restic".name;
+    group = config.users.users."restic".group;
+    # OpenSSH refuses private keys that are group-readable
+    mode = "0400";
+  };
+
   baoKeyFor =
     passwordSecret:
     lib.replaceStrings [ "/" "-" ] [ "_" "_" ] (lib.removePrefix "services/restic/" passwordSecret);
 
-  secretPath = name: config.rv32ima.secrets.templates.${name}.path;
+  sshKeyNameFor = name: "services/restic/${name}/sshKey";
+  sshKeyFieldFor = name: "${lib.replaceStrings [ "-" ] [ "_" ] name}_ssh_key";
 
-  rcloneConfig = config.rv32ima.secrets.templates."services/restic/rclone.conf".path;
+  secretPath = name: config.rv32ima.secrets.templates.${name}.path;
 
   # ssh-keyscan fm2606.rsync.net
   knownHosts = pkgs.writeText "rsync.net-known_hosts" ''
@@ -28,15 +37,41 @@ let
     fm2606.rsync.net ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDOwRjdiftdinM0M8PNWnqU5Xbm8jTsljoTC6sHRoZ49UEm5C+gN3xnG9oTLoQJIwXjtMvTApjayuwuOQ7Sfu6S0FUuPos6fl7gigPRKqHjqkyLGTFXQ+2cZdYzDPnO1irEfvlfJB7tF92T7L3Lomun1WZBqXh0HB0P7ymCre75LAVpviVy4LP3S+SOwa5dYjFwTvUmwd7rw+f332/ojPDueuaSGFMfD0b6F8HWPUBbhkaS3f/b1dWqp35FS0AHkHWG38AY9TA9UXz3K762UE+HvVi6hj2ORO1+YoCjjXiWWDmCsTpbYBtyt6dVcfT639AVTkD1fqfq3n654VzYQ/Xr
     fm2606.rsync.net ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINdUkGe6kKn5ssz4WRZKjcws0InbQqZayenzk9obmP1z
   '';
+
+  # Each repo authenticates with its own SSH key bound in fm2606's authorized_keys to:
+  #   restrict,command="rclone serve restic --stdio restic-v2/<host>/<name>"
+  # `-T` + dummy command requests an exec channel with no PTY so HTTP/2 stdio framing
+  # stays clean while the server's forced command jails the key to its own repo path.
+  mkResticSsh =
+    name:
+    pkgs.writeShellScript "restic-ssh-${lib.strings.sanitizeDerivationName name}" ''
+      exec ${pkgs.openssh}/bin/ssh \
+        -T \
+        -i ${lib.escapeShellArg (secretPath (sshKeyNameFor name))} \
+        -o BatchMode=yes \
+        -o IdentitiesOnly=yes \
+        -o StrictHostKeyChecking=yes \
+        -o UserKnownHostsFile=${knownHosts} \
+        -o ServerAliveInterval=60 \
+        -o ServerAliveCountMax=3 \
+        ${lib.escapeShellArg "${cfg.remoteUser}@${cfg.remoteHost}"} \
+        restic
+    '';
 in
 {
   options = {
     rv32ima.machine.backup.enable = lib.mkEnableOption "restic backups";
 
-    rv32ima.machine.backup.repositoryBase = lib.mkOption {
+    rv32ima.machine.backup.remoteHost = lib.mkOption {
       type = lib.types.str;
-      default = "rclone:secret:restic/${config.networking.hostName}";
-      description = "prefix for every repository on this host; each directory gets <repositoryBase>/<name>";
+      default = "fm2606.rsync.net";
+      description = "SSH host serving `rclone serve restic --stdio` per repo key";
+    };
+
+    rv32ima.machine.backup.remoteUser = lib.mkOption {
+      type = lib.types.str;
+      default = "fm2606";
+      description = "SSH user on remoteHost";
     };
 
     rv32ima.machine.backup.pruneOpts = lib.mkOption {
@@ -61,7 +96,7 @@ in
               };
               repository = lib.mkOption {
                 type = lib.types.str;
-                default = "${cfg.repositoryBase}/${name}";
+                default = "rclone:${hostName}/${name}";
               };
               passwordSecret = lib.mkOption {
                 type = lib.types.str;
@@ -121,69 +156,37 @@ in
           "restic"
         ];
 
-        rv32ima.secrets.templates =
+        rv32ima.secrets.templates = lib.concatMapAttrs (
+          name: dir:
           {
-            "services/restic/rclone/sshKey" = {
+            ${dir.passwordSecret} = {
               inherit (secretOpts) owner group mode;
-              contents = ''{{- with secret "kv/data/shared/restic" -}}{{ .Data.data.rclone_ssh_key }}{{- end -}}'';
+              contents = ''{{- with secret "kv/data/${fqdn}/restic" -}}{{ .Data.data.${baoKeyFor dir.passwordSecret} }}{{- end -}}'';
             };
-            "services/restic/rclone.conf" = {
-              inherit (secretOpts) owner group mode;
+            ${sshKeyNameFor name} = {
+              inherit (sshKeyOpts) owner group mode;
               contents = ''
-                {{- with secret "kv/data/shared/restic" -}}
-                [secret]
-                type = crypt
-                remote = chunker:
-                password = {{ .Data.data.rclone_password }}
-                password2 = {{ .Data.data.rclone_password2 }}
-
-                [chunker]
-                type = chunker
-                remote = rsync:.
-                chunk_size = 1Gi
-
-                [rsync]
-                type = sftp
-                host = fm2606.rsync.net
-                user = fm2606
-                key_file = ${secretPath "services/restic/rclone/sshKey"}
-                known_hosts_file = ${knownHosts}
-                shell_type = unix
-                md5sum_command = md5 -r
-                sha1sum_command = sha1 -r
+                {{- with secret "kv/data/${fqdn}/restic" -}}{{ .Data.data.${sshKeyFieldFor name} }}
                 {{- end -}}
               '';
             };
           }
-          // lib.concatMapAttrs (
-            _: dir:
-            {
-              ${dir.passwordSecret} = {
-                inherit (secretOpts) owner group mode;
-                contents = ''{{- with secret "kv/data/${fqdn}/restic" -}}{{ .Data.data.${baoKeyFor dir.passwordSecret} }}{{- end -}}'';
-              };
-            }
-          ) cfg.directories;
+        ) cfg.directories;
 
         services.restic.backups = lib.mapAttrs (
-          _: dir:
+          name: dir:
           {
             inherit (dir) repository pruneOpts;
             user = config.users.users."restic".name;
             paths = [ dir.path ];
             passwordFile = secretPath dir.passwordSecret;
-            rcloneConfigFile = rcloneConfig;
+            initialize = true;
+            extraOptions = [
+              "rclone.program=${mkResticSsh name}"
+            ] ++ (dir.extraConfig.extraOptions or [ ]);
           }
-          // dir.extraConfig
+          // (removeAttrs dir.extraConfig [ "extraOptions" ])
         ) cfg.directories;
-
-        # the rclone config is only readable by restic, so run this as `sudo -u restic rclone-backup ...`
-        environment.systemPackages = [
-          (pkgs.writeShellScriptBin "rclone-backup" ''
-            export RCLONE_CONFIG=${rcloneConfig}
-            exec ${lib.getExe pkgs.rclone} "$@"
-          '')
-        ];
       }
 
       (lib.mkIf cfg.persist.enable (

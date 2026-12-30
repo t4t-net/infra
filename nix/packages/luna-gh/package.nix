@@ -2,11 +2,13 @@
   lib,
   python3Packages,
   openssl,
+  git,
 }:
 # luna's github identity!! mints luna-t4t app tokens from th 1p key 4 git (credential helper)
 # nd gh. stdlib python, openssl does th RS256. op + gh come from PATH on purpose, so its th op
 # tht talks 2 ellie's 1p desktop app. per-repo setup (in a repo luna pushes from):
-#   jj git remote add luna https://github.com/t4t-net/infra.git
+#   jj git remote add luna https://github.com/<owner>/<repo>.git
+#   git config credential.https://github.com.useHttpPath true
 #   git config credential.https://github.com.helper ''        # drop th osxkeychain fallback
 #   git config --add credential.https://github.com.helper '!luna-gh credential'
 python3Packages.buildPythonApplication {
@@ -19,7 +21,10 @@ python3Packages.buildPythonApplication {
     fileset = lib.fileset.fileFilter (f: f.hasExt "py") ./.;
   };
 
-  nativeCheckInputs = [ openssl ];
+  nativeCheckInputs = [
+    openssl
+    git
+  ];
   doCheck = true;
   checkPhase = ''
     runHook preCheck

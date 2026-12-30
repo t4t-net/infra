@@ -1,4 +1,9 @@
-{ lib, pkgs, ... }:
+{
+  lib,
+  pkgs,
+  self,
+  ...
+}:
 let
   bridgeMac = "ec:0d:9a:f9:e4:b0";
   switchPortMacs = builtins.fromJSON (builtins.readFile ./switch_ports.json);
@@ -223,6 +228,31 @@ let
       )
     ) peers
   );
+  microvmDhcpHosts = lib.concatLists (
+    lib.mapAttrsToList (
+      vmName: vm:
+      let
+        ifaceTag = vlanIface vlans.${vm.vlan};
+      in
+      (lib.optional (vm ? ipv4) "tag:${ifaceTag},${vm.vfMac},${vm.ipv4},${vmName}")
+      ++ (lib.optional (vm ? ipv6) "tag:${ifaceTag},${vm.vfMac},[${vm.ipv6}]")
+    ) self.lib.vars.microvms.vms
+  );
+
+  allDhcpHosts = dhcpHosts ++ microvmDhcpHosts;
+
+  peerIpv4s = lib.concatMap (
+    p: lib.concatMap (l: lib.optional (l ? ipv4) l.ipv4) (lib.attrValues (p.leases or { }))
+  ) (lib.attrValues peers);
+  vmIpv4s = lib.concatMap (v: lib.optional (v ? ipv4) v.ipv4) (
+    lib.attrValues self.lib.vars.microvms.vms
+  );
+  peerIpv6s = lib.concatMap (
+    p: lib.concatMap (l: lib.optional (l ? ipv6) (lib.toLower l.ipv6)) (lib.attrValues (p.leases or { }))
+  ) (lib.attrValues peers);
+  vmIpv6s = lib.concatMap (v: lib.optional (v ? ipv6) (lib.toLower v.ipv6)) (
+    lib.attrValues self.lib.vars.microvms.vms
+  );
 in
 assert lib.assertMsg (
   lib.length (lib.unique allPorts) == lib.length allPorts
@@ -230,6 +260,12 @@ assert lib.assertMsg (
 assert lib.assertMsg (
   lib.all (p: !(isBond p) || builtins.stringLength (p.ifname or "") <= 15) (lib.attrValues peers)
 ) "ghostholding: bond interface name exceeds 15-char IFNAMSIZ limit";
+assert lib.assertMsg (
+  lib.length (lib.unique (peerIpv4s ++ vmIpv4s)) == lib.length (peerIpv4s ++ vmIpv4s)
+) "ghostholding: IPv4 lease collision between physical peers and microVMs";
+assert lib.assertMsg (
+  lib.length (lib.unique (peerIpv6s ++ vmIpv6s)) == lib.length (peerIpv6s ++ vmIpv6s)
+) "ghostholding: IPv6 lease collision between physical peers and microVMs";
 {
   config = {
     systemd.network.netdevs =
@@ -309,7 +345,7 @@ assert lib.assertMsg (
         ];
         # The order for this matters in a way that I don't really like.
         dhcp-boot = dhcpBoots;
-        dhcp-host = dhcpHosts;
+        dhcp-host = allDhcpHosts;
       };
     };
 

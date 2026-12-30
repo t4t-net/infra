@@ -18,7 +18,28 @@ let
       || (cfg.config.services.tailscale.enable or false)
     );
 
-  fleetHosts = lib.filterAttrs isFleetHost nixosConfigurations;
+  extractGuestConfig =
+    vmCfg:
+    if vmCfg.evaluatedConfig != null then
+      vmCfg.evaluatedConfig
+    else if vmCfg.config != null then
+      vmCfg.config
+    else
+      null;
+
+  microvmConfigs = lib.concatMapAttrs (
+    name: cfg:
+    if
+      !(lib.hasSuffix "-installer" name)
+      && !(builtins.elem name excluded)
+      && (cfg.config.microvm.host.enable or false)
+    then
+      lib.filterAttrs (_: v: v != null) (lib.mapAttrs (_: extractGuestConfig) (cfg.config.microvm.vms or { }))
+    else
+      { }
+  ) nixosConfigurations;
+
+  fleetHosts = lib.filterAttrs isFleetHost (nixosConfigurations // microvmConfigs);
 
   mergeListMaps =
     maps:

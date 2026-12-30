@@ -29,6 +29,19 @@
 
     boot.kernelModules = [ "kvm-intel" ];
 
+    rv32ima.microvmHost = {
+      enable = true;
+      vms.canary = {
+        vcpu = 1;
+        mem = 512;
+        modules = [
+          {
+            rv32ima.machine.tailscale.tags = [ "tag:infra" ];
+          }
+        ];
+      };
+    };
+
     # head -c4 /dev/urandom | od -A none -t x4
     networking.hostId = "a41ae525";
 

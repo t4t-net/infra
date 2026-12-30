@@ -10,7 +10,6 @@ let
     "digitalocean-image.nix"
     "home-manager.nix"
     "iso.nix"
-    "microvm.nix"
     "netboot.nix"
     "secureboot.nix"
     "vscode-server.nix"

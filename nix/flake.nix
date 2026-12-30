@@ -267,6 +267,7 @@
             lib = {
               vars = {
                 machines = import ./vars/machines.nix inputs;
+                microvms = import ./vars/microvms.nix { inherit lib; };
               };
 
               tailscaleDesired = (import ./lib/tailscalePolicy.nix { inherit lib; }) self.nixosConfigurations;
@@ -342,7 +343,6 @@
               home-manager = ./modules/nixos/home-manager.nix;
               home-manager-agy = ./modules/home-manager/agy.nix;
               iso = ./modules/nixos/iso.nix;
-              microvm = ./modules/nixos/microvm.nix;
               netboot = ./modules/nixos/netboot.nix;
               secureboot = ./modules/nixos/secureboot.nix;
               shared-nix-config = ./modules/shared/nix-config.nix;

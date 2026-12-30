@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse, urlencode
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 API = "https://api.ynab.com/v1"
@@ -200,8 +200,8 @@ def cadence(c):
     return f"cadence {n}"
 
 
-def build_server(ynab, tokens, plan_id, host, port):
-    mcp = FastMCP("ynab", host=host, port=port, stateless_http=True)
+def build_server(ynab, tokens, plan_id):
+    mcp = MCPServer("ynab")
     plan_id_default = plan_id or "last-used"
     # consent states handed out by ynab_auth_start, state -> expiry
     pending = {}
@@ -478,8 +478,8 @@ def main():
         args.refresh_token_file,
         args.redirect_uri,
     )
-    server = build_server(Ynab(http, tokens), tokens, args.plan_id, args.host, args.port)
-    server.run(transport="streamable-http")
+    server = build_server(Ynab(http, tokens), tokens, args.plan_id)
+    server.run(transport="streamable-http", host=args.host, port=args.port, stateless_http=True)
 
 
 if __name__ == "__main__":

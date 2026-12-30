@@ -31,6 +31,9 @@ let
       hostIndex = 1;
       iommu = "intel";
       vfMode = "single-vf-lag";
+      # Minisforum MS-01 (Intel Core) has a 39-bit physical/IOMMU address width;
+      # cloud-hypervisor defaults to 46 bits, which makes VFIO_IOMMU_MAP_DMA return EINVAL.
+      maxPhysBits = 39;
       pf = "eno1np0";
       pfPci = "0000:02:00.0";
       vfLayout = {

@@ -102,6 +102,10 @@ let
           hypervisor = vmCfg.hypervisor;
           vcpu = vmCfg.vcpu;
           mem = vmCfg.mem;
+          cloud-hypervisor.extraArgs = lib.optionals (hostCfg.maxPhysBits or null != null) [
+            "--cpus"
+            "max_phys_bits=${toString hostCfg.maxPhysBits}"
+          ];
           socket = "control.socket";
           vsock.cid = vmMeta.vsockCid;
           storeOnDisk = false;

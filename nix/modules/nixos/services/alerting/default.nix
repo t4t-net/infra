@@ -156,6 +156,33 @@ in
       ];
     };
 
+    services.vmalert.instances.logs = lib.mkIf config.services.victorialogs.enable {
+      enable = true;
+      settings = {
+        "datasource.url" = "http://127.0.0.1:9428";
+        "notifier.url" = [ "http://127.0.0.1:9093" ];
+        "remoteWrite.url" = "http://127.0.0.1:8428";
+        "remoteRead.url" = "http://127.0.0.1:8428";
+        "external.url" = "https://grafana.tail09d5b.ts.net";
+        "httpListenAddr" = "127.0.0.1:8881";
+        "evaluationInterval" = "1m";
+      };
+      rules = import ./log-rules.nix;
+    };
+
+    systemd.services.vmalert-logs = lib.mkIf config.services.victorialogs.enable {
+      after = [
+        "victorialogs.service"
+        "victoriametrics.service"
+        "alertmanager.service"
+      ];
+      wants = [
+        "victorialogs.service"
+        "victoriametrics.service"
+        "alertmanager.service"
+      ];
+    };
+
     systemd.services.monitoring-heartbeat = lib.mkIf cfg.enableHeartbeat {
       description = "ping Better Stack dead-man's-switch heartbeat while monitoring is healthy";
       after = [

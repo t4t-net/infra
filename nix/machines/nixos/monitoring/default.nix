@@ -14,6 +14,7 @@
     (self.lib.nixosModule "nixos/services/tailscale")
     (self.lib.nixosModule "nixos/services/grafana")
     (self.lib.nixosModule "nixos/services/victoria-metrics")
+    (self.lib.nixosModule "nixos/services/victoria-logs")
     (self.lib.nixosModule "nixos/services/tailscalesd")
     (self.lib.nixosModule "nixos/services/tsidp")
     (self.lib.nixosModule "nixos/services/alerting")
@@ -86,6 +87,16 @@
               "tag:pawpatch"
             ];
             ip = [ "tcp:443" ];
+          }
+          # fleet journald -> VictoriaLogs write-only ingest proxy (vmauth-vlogs-ingest)
+          {
+            src = [
+              "tag:infra"
+              "tag:llm"
+              "tag:iris"
+            ];
+            dst = [ "tag:monitoring" ];
+            ip = [ "tcp:9427" ];
           }
         ];
       };

@@ -147,6 +147,15 @@
 
   systemd.network.networks."wg-iris".matchConfig.Name = "wg-iris";
 
+  # systemd-networkd has DefaultDependencies=no, so on impermanence boots it otherwise starts
+  # before /persist/var/lib/openbao-agent is bind-mounted and silently skips creating wg-iris
+  systemd.services.systemd-networkd.unitConfig.RequiresMountsFor =
+    lib.mkIf config.rv32ima.secrets.enable
+      [
+        "/persist"
+        config.rv32ima.secrets.stateDir
+      ];
+
   # she reads untrusted input, so what comes out of this tunnel only gets th internet: not th tailnet,
   # not podman, not th /24 or anything private behind ghostholding. mangle cuz tailscaled re-inserts
   # ts-forward at th top of filter FORWARD nd that ends in `-o tailscale0 -j ACCEPT`.

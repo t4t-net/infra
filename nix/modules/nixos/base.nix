@@ -154,6 +154,9 @@
     systemd.services.NetworkManager-wait-online.enable = false;
     systemd.network.wait-online.enable = false;
 
+    # Adopt 26.11's safer ZFS default explicitly (all ZFS hosts have static networking.hostId)
+    boot.zfs.forceImportRoot = lib.mkDefault false;
+
     nixpkgs.hostPlatform = vars'.system;
     system.stateVersion = vars'.stateVersion;
   };

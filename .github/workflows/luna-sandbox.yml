@@ -1,0 +1,75 @@
+name: luna-sandbox
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "nix/**"
+      - ".github/workflows/luna-sandbox.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: luna-sandbox-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-cache:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            extra-substituters = https://cache.t4t.net
+            extra-trusted-public-keys = cache.t4t.net-1:7NimrD/skv9tL7c3UjgwMxpup/RNcvzd7yrH0QNnlF0= cache.t4t.net-2:hVEPAL1c8rOWJ/Nvh265pkwu7AWcLKxeQbZUPX0MFRE= cache.t4t.net-luna-sandbox-1:oq2Im28mKFI7uiMhHJQOlj7U25RJmHsKSVBSVdvoqHI=
+
+      - name: Build luna-sandbox guest artifacts
+        id: build
+        run: |
+          out="$(nix build ./nix#luna-sandbox-guest --no-link --print-out-paths -L)"
+          echo "out=$out" >> "$GITHUB_OUTPUT"
+
+      - name: Push closure to cache.t4t.net
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          NIX_SIGNING_KEY: ${{ secrets.NIX_SIGNING_KEY }}
+          OUT_PATH: ${{ steps.build.outputs.out }}
+        run: |
+          set -euo pipefail
+          for v in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY NIX_SIGNING_KEY; do
+            if [ -z "${!v:-}" ]; then
+              echo "missing required secret: $v" >&2
+              exit 1
+            fi
+          done
+          key_file="$(mktemp)"
+          trap 'rm -f "$key_file"' EXIT
+          chmod 600 "$key_file"
+          printf '%s\n' "$NIX_SIGNING_KEY" > "$key_file"
+          nix copy \
+            --to "s3://rv32ima-nix-store?secret-key=${key_file}&endpoint=359f72dd5610ef51b6f186e0818ab188.r2.cloudflarestorage.com&region=auto&compression=zstd" \
+            "$OUT_PATH"

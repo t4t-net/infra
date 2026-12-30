@@ -1,6 +1,7 @@
 {
   self,
   pkgs,
+  config,
   ...
 }:
 {
@@ -66,7 +67,11 @@
       "net.ifnames=0"
       "biosdevname=0"
     ];
-    boot.kernelPackages = pkgs.linuxPackagesFor pkgs.rv32ima.mlx-kernel;
+    boot.extraModulePackages = [
+      (pkgs.rv32ima.mlx-modules.override {
+        inherit (config.boot.kernelPackages) kernel kernelModuleMakeFlags;
+      })
+    ];
     boot.blacklistedKernelModules = [
       "i2c_mux_reg"
     ];

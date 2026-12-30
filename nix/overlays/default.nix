@@ -41,7 +41,7 @@ in
 {
   rv32ima = prev.lib.filterAttrs (
     n: v:
-    if prev.stdenv.hostPlatform.system != "x86_64-linux" && n == "mlx-kernel" then
+    if prev.stdenv.hostPlatform.system != "x86_64-linux" && n == "mlx-modules" then
       false
     else if system != "aarch64-darwin" && n == "luna-vm" then
       false

@@ -147,6 +147,14 @@ in
               labels.component = "vmagent";
             }
             {
+              targets = [ "127.0.0.1:8880" ];
+              labels.component = "vmalert";
+            }
+            {
+              targets = [ "127.0.0.1:9093" ];
+              labels.component = "alertmanager";
+            }
+            {
               targets = [ "127.0.0.1:3000" ];
               labels.component = "grafana";
             }
@@ -286,7 +294,7 @@ in
               };
             }
             {
-              targets = [ "https://zoomies.tail09d5b.ts.net/" ];
+              targets = [ "https://zoomies.tail09d5b.ts.net/latest/nixos.monitoring.json" ];
               labels = {
                 service = "zoomies";
                 site = "sea";

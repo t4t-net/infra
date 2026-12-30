@@ -1,3 +1,8 @@
+locals {
+  # cert-authority's public ip. th droplet has no public v6, so v4 is all it can reach kms from
+  ca_source_ips = ["164.92.97.31/32"]
+}
+
 data "aws_iam_policy_document" "ssh-user-ca" {
   statement {
     effect = "Allow"
@@ -25,6 +30,12 @@ data "aws_iam_policy_document" "ssh-user-ca" {
     ]
 
     resources = [data.aws_kms_key.ssh-user-ca.arn]
+
+    condition {
+      test     = "IpAddress"
+      variable = "aws:SourceIp"
+      values   = local.ca_source_ips
+    }
   }
 }
 
@@ -73,6 +84,12 @@ data "aws_iam_policy_document" "intermediate-ca" {
     ]
 
     resources = [data.aws_kms_key.intermediate-ca.arn]
+
+    condition {
+      test     = "IpAddress"
+      variable = "aws:SourceIp"
+      values   = local.ca_source_ips
+    }
   }
 }
 
@@ -112,6 +129,12 @@ data "aws_iam_policy_document" "ssh-host-ca" {
     ]
 
     resources = [data.aws_kms_key.ssh-host-ca.arn]
+
+    condition {
+      test     = "IpAddress"
+      variable = "aws:SourceIp"
+      values   = local.ca_source_ips
+    }
   }
 }
 

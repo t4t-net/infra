@@ -1,3 +1,8 @@
+locals {
+  # secrets' public ip. th droplet has no public v6, so v4 is all it can reach kms from
+  openbao_source_ips = ["134.199.237.1/32"]
+}
+
 data "aws_iam_policy_document" "this" {
   statement {
     effect = "Allow"
@@ -26,6 +31,12 @@ data "aws_iam_policy_document" "this" {
     ]
 
     resources = [aws_kms_key.this.arn]
+
+    condition {
+      test     = "IpAddress"
+      variable = "aws:SourceIp"
+      values   = local.openbao_source_ips
+    }
   }
 }
 

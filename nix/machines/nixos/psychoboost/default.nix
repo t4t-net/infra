@@ -53,17 +53,9 @@
       foreverAh.enable = true;
     };
 
-    # builds (local and remote over ssh) all run under nix-daemon.service; throttle before oom
+    # builds all run locally under nix-daemon.service; throttle before oom. zoomies signs whatever
+    # gets built here w th key th whole fleet trusts, so no remote buildMachines go on this box
     systemd.services.nix-daemon.serviceConfig.MemoryHigh = "48G";
-
-    # reset builder key ownership to root now that hydra-queue-runner is gone
-    systemd.tmpfiles.rules = [
-      "z /persist/etc/nix/builder_ed25519 0400 root root"
-    ];
-
-    nix.buildMachines = [
-      (self.lib.machineAsBuilder "peer2peer")
-    ];
 
     rv32ima.secrets.templates."nix/github-access-token" = {
       contents = ''{{- with secret "kv/data/${config.networking.fqdn}/nix" -}}{{ .Data.data.github_access_token }}{{- end -}}'';

@@ -13,6 +13,8 @@ let
           "/api/v1/metadata"
           "/api/v1/status/(tsdb|top_queries|active_queries|metric_names_stats)"
           "/api/v1/export"
+          "/api/v1/rules"
+          "/api/v1/alerts"
           "/prometheus/api/v1/query"
           "/prometheus/api/v1/query_range"
           "/prometheus/api/v1/series"
@@ -21,6 +23,8 @@ let
           "/prometheus/api/v1/metadata"
           "/prometheus/api/v1/status/(tsdb|top_queries|active_queries|metric_names_stats)"
           "/prometheus/api/v1/export"
+          "/prometheus/api/v1/rules"
+          "/prometheus/api/v1/alerts"
         ];
         url_prefix = "http://127.0.0.1:8428";
       }
@@ -87,6 +91,10 @@ in
       enable = true;
       retentionPeriod = "90d";
       listenAddress = "127.0.0.1:8428";
+      # proxy /api/v1/{rules,alerts} 2 vmalert so Grafana Alerting UI shows all vmalert rules natively
+      extraOptions = [
+        "-vmalert.proxyURL=http://127.0.0.1:8880"
+      ];
     };
 
     # read-only vmauth gate 4 tailscale exposure (no nginx so machine-certificate keeps :80 4 ACME;

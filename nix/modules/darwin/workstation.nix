@@ -22,6 +22,7 @@
     ../home-manager/jujutsu.nix
     ../home-manager/claude-code.nix
     ../home-manager/jjui.nix
+    ../home-manager/rex.nix
   ];
 
   config = {

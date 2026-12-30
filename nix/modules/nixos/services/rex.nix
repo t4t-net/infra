@@ -2,6 +2,7 @@
   inputs,
   config,
   lib,
+  pkgs,
   ...
 }:
 # rex personal server 4 ellie,, a systemd user service so terminals run as her. th rex nixos
@@ -14,14 +15,19 @@ in
   options.rv32ima.services.rex.enable = lib.mkEnableOption "Rex personal terminal server for ellie";
 
   config = lib.mkIf config.rv32ima.services.rex.enable {
-    home-manager.users.ellie = {
-      imports = [ inputs.rex.homeManagerModules.default ];
+    home-manager.users.ellie =
+      { config, ... }:
+      {
+        imports = [ inputs.rex.homeManagerModules.default ];
 
-      services.rex.enable = true;
-      # home-manager/common.nix owns ~/.ssh/config (out-of-store symlink 2 dotfiles), so hm's
-      # programs.ssh cant, nd th xterm-rex fallback goes in /etc/ssh/ssh_config below instead
-      programs.rex.sshGuard = false;
-    };
+        services.rex.enable = true;
+        # home-manager/common.nix owns ~/.ssh/config (out-of-store symlink 2 dotfiles), so hm's
+        # programs.ssh cant, nd th xterm-rex fallback goes in /etc/ssh/ssh_config below instead
+        programs.rex.sshGuard = false;
+        home.packages = [ pkgs.rv32ima.rex-inbox ];
+        home.file.".config/rex/init.lua".source =
+          config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.dotfiles/rex/init.lua";
+      };
 
     # without lingering th user service stops at logout nd takes every session w it
     users.users.ellie.linger = true;

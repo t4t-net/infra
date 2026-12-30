@@ -12,6 +12,7 @@
 
   imports = [
     ./aerospace.nix
+    ./rex-inbox.nix
     ./ssh-askpass-gui.nix
     ../home-manager/common.nix
     ../home-manager/fish.nix
@@ -21,6 +22,7 @@
     ../home-manager/jujutsu.nix
     ../home-manager/claude-code.nix
     ../home-manager/jjui.nix
+    ../home-manager/rex.nix
   ];
 
   config = {
@@ -35,6 +37,7 @@
     programs.zsh.enable = true;
 
     home-manager.users.${config.system.primaryUser}.rv32ima.services.ssh-agent.enable = true;
+    rv32ima.services.rex-inbox.enable = lib.mkDefault true;
 
     # launchd-started apps (Rex.app's ssh://) get apple's empty launchd agent, not fish's
     # SSH_AUTH_SOCK, so point ssh at our agent's fixed link. same rule as th shell init in

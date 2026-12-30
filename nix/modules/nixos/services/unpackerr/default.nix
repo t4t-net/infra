@@ -1,6 +1,13 @@
-{ config, pkgs, ... }:
 {
-  config = {
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+{
+  options.rv32ima.services.unpackerr.enable = lib.mkEnableOption "Unpackerr archive extractor";
+
+  config = lib.mkIf config.rv32ima.services.unpackerr.enable {
     rv32ima.secrets.templates."unpackerr/environment" = {
       contents = ''{{- with secret "kv/data/${config.networking.fqdn}/unpackerr" -}}{{ .Data.data.environment }}{{- end -}}'';
       restartUnits = [ "podman-unpackerr.service" ];

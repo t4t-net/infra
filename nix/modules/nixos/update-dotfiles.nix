@@ -1,5 +1,13 @@
-{ pkgs, config, ... }: {
-  config = {
+{
+  pkgs,
+  config,
+  lib,
+  ...
+}:
+{
+  options.rv32ima.machine.updateDotfiles.enable = lib.mkEnableOption "periodic ~/.dotfiles git sync timer";
+
+  config = lib.mkIf config.rv32ima.machine.updateDotfiles.enable {
     systemd.timers."update-dotfiles" = {
       wantedBy = [ "timers.target" ];
       timerConfig = {

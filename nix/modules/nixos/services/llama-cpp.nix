@@ -12,7 +12,9 @@ let
   fetchedMarker = "${modelDir}/.${revision}-${quant}";
 in
 {
-  config = {
+  options.rv32ima.services.llamaCpp.enable = lib.mkEnableOption "llama.cpp LLM server";
+
+  config = lib.mkIf config.rv32ima.services.llamaCpp.enable {
     rv32ima.machine.impermanence.extraPersistDirectories = [
       {
         path = /var/lib/llama-models;

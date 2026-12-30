@@ -1,6 +1,11 @@
-{ pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
-  config = {
+  serverConfig = {
     AdvertiseServer = false;
     AllowFallingBlocks = true;
     AllowFireSpread = true;
@@ -441,6 +446,13 @@ let
   };
 in
 {
+  imports = [
+    ./eval.nix
+  ];
+
+  options.rv32ima.services.vintagestory.enable = lib.mkEnableOption "Vintage Story dedicated server";
+
+  config = lib.mkIf config.rv32ima.services.vintagestory.enable {
   rv32ima.machine.impermanence.extraPersistDirectories = [
     {
       path = /var/lib/vintagestory;
@@ -472,7 +484,7 @@ in
     let
       configJSON = pkgs.writeTextFile {
         name = "vintagestory-config.json";
-        text = builtins.toJSON config;
+        text = builtins.toJSON serverConfig;
       };
     in
     {
@@ -509,4 +521,5 @@ in
 
   networking.firewall.allowedTCPPorts = [ 42420 ];
   networking.firewall.allowedUDPPorts = [ 42420 ];
+  };
 }

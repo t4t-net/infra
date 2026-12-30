@@ -1,13 +1,10 @@
 {
   inputs,
-  config,
-  self,
   ...
 }:
 {
   imports = [
     inputs.home-manager.darwinModules.home-manager
-
   ];
 
   config = {
@@ -17,7 +14,7 @@
       inherit inputs;
     };
     home-manager.sharedModules = [
-      (self.lib.nixosModule "home-manager/ssh-agent")
+      ../home-manager/ssh-agent.nix
     ];
   };
 }

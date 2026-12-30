@@ -5,10 +5,7 @@
 }:
 {
   imports = [
-    (self.lib.nixosModule "nixos/impermanence")
-    (self.lib.nixosModule "users/root")
-    (self.lib.nixosModule "nixos/machine-certificate")
-    (self.lib.nixosModule "nixos/services/tailscale")
+    self.nixosModules.user-root
 
     ./network.nix
     ./disk-config.nix
@@ -18,6 +15,7 @@
 
   config = {
     rv32ima.machine.impermanence.enable = true;
+    rv32ima.machine.certificate.enable = true;
     rv32ima.secrets = {
       enable = true;
       proxy = "http://localhost:1055";

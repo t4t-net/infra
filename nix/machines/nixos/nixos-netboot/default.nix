@@ -7,9 +7,8 @@
 }:
 {
   imports = [
-    (self.lib.nixosModule "nixos/netboot")
-
-    (self.lib.nixosModule "users/root")
+    self.nixosModules.netboot
+    self.nixosModules.user-root
   ];
 
   config = {

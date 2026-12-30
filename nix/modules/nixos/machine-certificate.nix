@@ -1,6 +1,5 @@
 {
   config,
-  options,
   pkgs,
   lib,
   ...
@@ -64,11 +63,7 @@ let
 in
 {
   options.rv32ima.machine.certificate = {
-    enable = lib.mkOption {
-      type = lib.types.bool;
-      default = true;
-      description = "Enable the certd machine X.509 and SSH host certificate daemon.";
-    };
+    enable = lib.mkEnableOption "the certd machine X.509 and SSH host certificate daemon";
 
     package = lib.mkOption {
       type = lib.types.package;
@@ -197,20 +192,17 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable (
-    lib.mkMerge [
-      (lib.optionalAttrs (options ? rv32ima && options.rv32ima ? machine && options.rv32ima.machine ? impermanence) {
-        rv32ima.machine.impermanence.extraPersistDirectories = [
-          {
-            path = /. + cfg.stateDir;
-            mode = "0750";
-            owner = "root";
-            group = cfg.group;
-          }
-        ];
-      })
+  config = lib.mkIf cfg.enable {
+    rv32ima.machine.impermanence.extraPersistDirectories = [
       {
-        users.groups.${cfg.group} = { };
+        path = /. + cfg.stateDir;
+        mode = "0750";
+        owner = "root";
+        group = cfg.group;
+      }
+    ];
+
+    users.groups.${cfg.group} = { };
 
         systemd.tmpfiles.rules = [
           "d ${cfg.stateDir} 0750 root ${cfg.group} -"
@@ -279,7 +271,5 @@ in
             UMask = "0027";
           };
         };
-      }
-    ]
-  );
+  };
 }

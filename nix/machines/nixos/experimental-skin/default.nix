@@ -8,20 +8,10 @@
 }:
 {
   imports = [
-    (self.lib.nixosModule "nixos/impermanence")
-    (self.lib.nixosModule "nixos/audio-production")
-    (self.lib.nixosModule "nixos/home-manager")
-    (self.lib.nixosModule "home-manager/agy")
-    (self.lib.nixosModule "nixos/update-dotfiles")
-    (self.lib.nixosModule "nixos/remote-builder")
-    (self.lib.nixosModule "nixos/services/tailscale")
-    (self.lib.nixosModule "nixos/services/llama-cpp")
-    (self.lib.nixosModule "nixos/services/halogen")
-    # No machine-certificate since this lives at home and is behind
-    # NAT.
-
-    (self.lib.nixosModule "users/root")
-    (self.lib.nixosModule "users/ellie")
+    self.nixosModules.home-manager
+    self.nixosModules.home-manager-agy
+    self.nixosModules.user-root
+    self.nixosModules.user-ellie
 
     ./network.nix
     ./disk-config.nix
@@ -38,6 +28,13 @@
 
     rv32ima.machine.impermanence.enable = true;
     rv32ima.machine.audioProduction.enable = true;
+    rv32ima.machine.updateDotfiles.enable = true;
+    rv32ima.machine.remote-builder.enable = true;
+    # No machine-certificate since this lives at home and is behind NAT.
+    rv32ima.services = {
+      llamaCpp.enable = true;
+      halogen.enable = true;
+    };
     rv32ima.secrets = {
       enable = true;
       authMethod = "approle";

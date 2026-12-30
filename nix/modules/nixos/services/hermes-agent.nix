@@ -51,7 +51,9 @@ in
     inputs.hermes-agent.nixosModules.default
   ];
 
-  config = {
+  options.rv32ima.services.hermesAgent.enable = lib.mkEnableOption "Hermes Discord agent (iris)";
+
+  config = lib.mkIf config.rv32ima.services.hermesAgent.enable {
     # DISCORD_BOT_TOKEN + EMAIL_PASSWORD + FIRECRAWL_API_KEY + BROWSERBASE_API_KEY +
     # BROWSERBASE_PROJECT_ID as dotenv lines, plus OPENAI_API_KEY, which is th llama-server key 4 th
     # fallback below. th anthropic key lives in anthropic-proxy, this all lands in her .env

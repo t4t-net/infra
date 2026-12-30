@@ -1,4 +1,5 @@
 {
+  config,
   inputs,
   lib,
   pkgs,
@@ -8,7 +9,9 @@
 # tailscale into daily-rotated .jsonl.gz files. DynamicUser + StateDirectory puts data in
 # /var/lib/private/nocturne-recorder, which impermanence persists nd restic backs up 4 free :3
 {
-  config = {
+  options.rv32ima.services.nocturneRecorder.enable = lib.mkEnableOption "Nocturne Pod 4 telemetry recorder";
+
+  config = lib.mkIf config.rv32ima.services.nocturneRecorder.enable {
     systemd.services.nocturne-recorder = {
       description = "nocturne pod 4 raw telemetry archiver";
       after = [

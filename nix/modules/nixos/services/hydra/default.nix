@@ -13,7 +13,9 @@ let
   '';
 in
 {
-  config = {
+  options.rv32ima.services.hydra.enable = lib.mkEnableOption "Hydra CI build server";
+
+  config = lib.mkIf config.rv32ima.services.hydra.enable {
     rv32ima.machine.impermanence.extraPersistDirectories = [
       {
         path = /var/lib/hydra;

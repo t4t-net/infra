@@ -1,4 +1,9 @@
-{ pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   vmauthConfig = (pkgs.formats.yaml { }).generate "vmauth.yml" {
     unauthorized_user.url_map = [
@@ -86,7 +91,9 @@ let
     };
 in
 {
-  config = {
+  options.rv32ima.services.victoriaMetrics.enable = lib.mkEnableOption "VictoriaMetrics time-series store and vmauth proxy";
+
+  config = lib.mkIf config.rv32ima.services.victoriaMetrics.enable {
     services.victoriametrics = {
       enable = true;
       retentionPeriod = "90d";

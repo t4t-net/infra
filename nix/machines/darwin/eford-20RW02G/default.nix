@@ -6,10 +6,10 @@
 }:
 {
   imports = [
-    (self.lib.nixosModule "darwin/workstation")
-    (self.lib.nixosModule "darwin/nix-socket-proxy")
-    (self.lib.nixosModule "darwin/rex-socket-proxy")
-    (self.lib.nixosModule "users/eford")
+    self.darwinModules.workstation
+    self.darwinModules.nix-socket-proxy
+    self.darwinModules.rex-socket-proxy
+    self.darwinModules.user-eford
   ];
   config = {
     rv32ima.machine.workstation.enable = true;

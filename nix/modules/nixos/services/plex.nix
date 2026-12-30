@@ -1,6 +1,13 @@
-{ pkgs, ... }:
 {
-  config = {
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+{
+  options.rv32ima.services.plex.enable = lib.mkEnableOption "Plex Media Server";
+
+  config = lib.mkIf config.rv32ima.services.plex.enable {
     rv32ima.machine.impermanence.extraPersistDirectories = [
       {
         path = /var/lib/plex;

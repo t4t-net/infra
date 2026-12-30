@@ -1,6 +1,5 @@
 {
   inputs,
-  self,
   lib,
   vars',
   ...
@@ -8,10 +7,10 @@
 {
   imports = [
     inputs.home-manager.nixosModules.home-manager
-    (self.lib.nixosModule "home-manager/common")
-    (self.lib.nixosModule "home-manager/fish")
-    (self.lib.nixosModule "home-manager/neovim")
-    (self.lib.nixosModule "home-manager/jujutsu")
+    ../home-manager/common.nix
+    ../home-manager/fish.nix
+    ../home-manager/neovim.nix
+    ../home-manager/jujutsu.nix
   ];
 
   config = {

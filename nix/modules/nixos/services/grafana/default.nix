@@ -1,5 +1,13 @@
-{ config, pkgs, ... }: {
-  config = {
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+{
+  options.rv32ima.services.grafana.enable = lib.mkEnableOption "Grafana dashboards and alerting UI";
+
+  config = lib.mkIf config.rv32ima.services.grafana.enable {
     rv32ima.machine.impermanence.extraPersistDirectories = [
       {
         path = /var/lib/grafana;

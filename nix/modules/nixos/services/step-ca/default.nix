@@ -1,6 +1,7 @@
 {
   pkgs,
   config,
+  lib,
   ...
 }:
 let
@@ -12,7 +13,9 @@ let
   );
 in
 {
-  config = {
+  options.rv32ima.services.stepCa.enable = lib.mkEnableOption "step-ca internal certificate authority";
+
+  config = lib.mkIf config.rv32ima.services.stepCa.enable {
     rv32ima.secrets.templates."step-ca/config" = {
       contents = ''{{- with secret "kv/data/${config.networking.fqdn}/step-ca" -}}${configContent}{{- end -}}'';
       owner = "step-ca";

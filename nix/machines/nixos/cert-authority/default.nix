@@ -8,9 +8,7 @@
 {
   imports = [
     self.nixosModules.digitalocean-image
-    self.nixosModules.home-manager
     self.nixosModules.user-root
-    self.nixosModules.user-ellie
   ];
 
   config = {
@@ -43,7 +41,6 @@
       };
     };
     rv32ima.machine.certificate.enable = true;
-    rv32ima.machine.updateDotfiles.enable = true;
     rv32ima.services.stepCa.enable = true;
 
     # no /persist (or zfs) on a droplet, so name th state we care about instead of persist.enable.
@@ -74,6 +71,7 @@
 
     services.openssh.openFirewall = true;
 
-    system.primaryUser = "ellie";
+    # no ellie user on th ca, root is th only login. th option has no default so it stays set
+    system.primaryUser = "root";
   };
 }

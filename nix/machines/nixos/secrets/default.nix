@@ -12,9 +12,7 @@ in
 {
   imports = [
     self.nixosModules.digitalocean-image
-    self.nixosModules.home-manager
     self.nixosModules.user-root
-    self.nixosModules.user-ellie
   ];
 
   config = {
@@ -49,7 +47,6 @@ in
       };
     };
     rv32ima.machine.certificate.enable = true;
-    rv32ima.machine.updateDotfiles.enable = true;
     rv32ima.services.openbao.enable = true;
     rv32ima.services.tailscaleAclSync.enable = true;
 
@@ -114,6 +111,7 @@ in
         };
       };
 
-    system.primaryUser = "ellie";
+    # no ellie user on secrets, root is th only login. th option has no default so it stays set
+    system.primaryUser = "root";
   };
 }

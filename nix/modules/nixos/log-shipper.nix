@@ -45,7 +45,11 @@ in
         "network-online.target"
         "tailscaled.service"
       ];
+      # libcurl explicitly ignores uppercase HTTP_PROXY for http:// URLs (httpoxy mitigation),
+      # so pass lowercase http_proxy/https_proxy alongside uppercase variants.
       environment = lib.optionalAttrs (cfg.proxy != null) {
+        http_proxy = cfg.proxy;
+        https_proxy = cfg.proxy;
         HTTP_PROXY = cfg.proxy;
         HTTPS_PROXY = cfg.proxy;
       };

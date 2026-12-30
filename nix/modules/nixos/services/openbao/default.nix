@@ -7,6 +7,7 @@
 let
   certCfg = config.rv32ima.machine.certificate;
   rootCA = ../../../../../certificates/root-ca.crt;
+  intermediateCA = ../../../../../certificates/intermediate-ca.crt;
 in
 {
   options.rv32ima.services.openbao.enable = lib.mkEnableOption "OpenBao secrets server";
@@ -84,7 +85,8 @@ in
       Service = {
         ExecStart = lib.concatStringsSep " " [
           "${lib.getExe pkgs.aws-signing-helper} serve"
-          "--certificate ${certCfg.certFile}"
+          "--certificate ${certCfg.certDir}/cert.pem"
+          "--intermediates ${intermediateCA}"
           "--private-key ${certCfg.keyFile}"
           "--trust-anchor-arn arn:aws:rolesanywhere:us-west-2:950051656333:trust-anchor/3b2c1301-443d-4b95-810e-2ac4a09fc3b2"
           "--profile-arn arn:aws:rolesanywhere:us-west-2:950051656333:profile/f204394b-11b7-4b48-a584-73c11a7cfc17"

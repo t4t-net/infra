@@ -334,7 +334,9 @@ let
       setMacCmds =
         if hostCfg.vfMode == "single-vf-lag" then
           [
-            "ip link set ${lib.escapeShellArg hostCfg.pf} vf ${toString vmMeta.vfIndex} mac ${vmMeta.vfMac} spoofchk on trust off"
+            # Intel ice in switchdev eswitch mode returns -EOPNOTSUPP for legacy PF
+            # spoofchk/trust NDOs (switching happens on the VF representors in br0).
+            "ip link set ${lib.escapeShellArg hostCfg.pf} vf ${toString vmMeta.vfIndex} mac ${vmMeta.vfMac}"
           ]
         else
           map (

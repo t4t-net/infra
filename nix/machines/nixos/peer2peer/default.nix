@@ -18,8 +18,6 @@
 
   config = {
     rv32ima.profiles.bareMetal.enable = true;
-    # infohazard builds x86_64-linux via peer2peer; remote builders stay off everywhere else
-    rv32ima.machine.remote-builder.enable = true;
 
     rv32ima.machine.bootstrapper = {
       enable = true;
@@ -43,6 +41,13 @@
           }
         ];
       };
+      vms.nix-builder = {
+        vcpu = 12;
+        mem = 16384;
+        modules = [
+          ./nix-builder.nix
+        ];
+      };
     };
 
     # head -c4 /dev/urandom | od -A none -t x4
@@ -53,7 +58,6 @@
       tags = [
         "tag:auto-deploy"
         "tag:infra"
-        "tag:nix-builder"
       ];
       policy = {
         tagOwners = {
@@ -66,16 +70,8 @@
         };
         hosts.peer2peer = "100.94.133.98";
         grants = [
-          {
-            src = [ "tag:infra" ];
-            dst = [ "tag:nix-builder" ];
-            ip = [ "tcp:22" ];
-          }
-          {
-            src = [ "tag:ci" ];
-            dst = [ "tag:nix-builder" ];
-            ip = [ "tcp:22" ];
-          }
+          # nix-builder only accepts builds from autogroup:admin (base policy);
+          # no fleet tag has a grant to it.
           {
             src = [ "tag:ci" ];
             dst = [ "tag:auto-deploy" ];
@@ -95,6 +91,19 @@
             src = [ "peer2peer" ];
             dst = [ "tag:pod4" ];
             ip = [ "tcp:3000" ];
+          }
+        ];
+        tests = [
+          {
+            src = "tag:nix-builder";
+            deny = [
+              "tag:bao:443"
+              "tag:bao:8201"
+              "tag:infra:22"
+              "tag:monitoring:22"
+              "tag:monitoring:9427"
+              "tag:idp:443"
+            ];
           }
         ];
       };

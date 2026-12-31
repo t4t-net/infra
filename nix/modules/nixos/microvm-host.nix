@@ -87,6 +87,11 @@ let
 
       toPersistPath =
         path: builtins.toString (lib.path.append /persist (lib.path.splitRoot path).subpath);
+
+      # With a writable store overlay, the host store must be mounted off to the
+      # side as the overlay's lowerdir, not directly at /nix/store.
+      storeShareMountPoint =
+        if guestCfg.microvm.writableStoreOverlay != null then "/nix/.ro-store" else "/nix/store";
     in
     {
       imports = [
@@ -123,14 +128,14 @@ let
           socket = "control.socket";
           vsock.cid = vmMeta.vsockCid;
           storeOnDisk = false;
-          writableStoreOverlay = null;
+          writableStoreOverlay = lib.mkDefault null;
 
           shares = [
             {
               proto = "virtiofs";
               tag = "store";
               source = "/nix/store";
-              mountPoint = "/nix/store";
+              mountPoint = storeShareMountPoint;
               readOnly = true;
             }
             {
@@ -579,10 +584,14 @@ in
 
       systemd.tmpfiles.rules = [
         "d /persist/microvms 0755 root root -"
+        "d /persist/microvm-volumes 0755 root root -"
         "d /run/microvms 0755 root root -"
       ]
       ++ lib.mapAttrsToList (
         vmName: _: "d /persist/microvms/${vmName} 0700 root root -"
+      ) cfg.vms
+      ++ lib.mapAttrsToList (
+        vmName: _: "d /persist/microvm-volumes/${vmName} 0770 microvm kvm -"
       ) cfg.vms;
 
       rv32ima.secrets.templates.${tsOauthSecret} = lib.mkIf tsAutoAuth.enable {

@@ -255,6 +255,7 @@ in
             "ghostholding"
             "iris"
             "monitoring"
+            "nix-builder"
             "pawpatch"
             "peer2peer"
             "psychoboost"

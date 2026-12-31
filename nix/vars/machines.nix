@@ -33,16 +33,6 @@
       targetUser = "root";
       tags = [ "auto-deploy" ];
     };
-    build = {
-      maxJobs = 24;
-      sshUser = "nix";
-      speedFactor = 10;
-      supportedFeatures = [
-        "kvm"
-        "benchmark"
-        "big-parallel"
-      ];
-    };
   };
   "pawpatch" = {
     system = "x86_64-linux";

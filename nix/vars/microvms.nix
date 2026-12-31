@@ -57,6 +57,14 @@ let
       ipv4 = "23.190.72.200";
       ipv6 = "2620:c2:2000::200";
     };
+    nix-builder = {
+      host = "peer2peer";
+      index = 2;
+      machineID = "951aa18d63c2f8abbd54ac922b00408c";
+      vlan = "pub";
+      ipv4 = "23.190.72.201";
+      ipv6 = "2620:c2:2000::201";
+    };
   };
 
   mkVm =

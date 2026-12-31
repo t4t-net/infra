@@ -92,7 +92,6 @@
       };
     };
     rv32ima.machine.certificate.enable = true;
-    rv32ima.machine.updateDotfiles.enable = true;
 
     rv32ima.services = {
       grafana.enable = true;

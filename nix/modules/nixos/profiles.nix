@@ -37,7 +37,6 @@ in
         ];
       };
       rv32ima.machine.certificate.enable = lib.mkDefault true;
-      rv32ima.machine.updateDotfiles.enable = lib.mkDefault true;
       rv32ima.secrets.enable = lib.mkDefault true;
 
       # LUKS without TPM2/initrd SSH cannot auto-reboot; hosts with TPM2 unlock override allowReboot = true.

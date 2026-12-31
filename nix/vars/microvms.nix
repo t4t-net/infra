@@ -46,6 +46,12 @@ let
     };
   };
 
+  # Logical VLAN name -> 802.1Q VLAN ID, shared with ghostholding's switch VLANs.
+  vlanIds = {
+    pub = 100;
+    microvm = 200;
+  };
+
   # Single source of truth for cattle microVM identities and ghostholding DHCP/DNS leases.
   # `index` is 1-based per host (maps to SR-IOV VF slot `index - 1`, mgmt IP `10.10.<hostIndex>.<index + 1>`).
   rawVms = {
@@ -53,17 +59,17 @@ let
       host = "peer2peer";
       index = 1;
       machineID = "f2a4c81e9b3d4a6f8c2e1d5b7a9034e1";
-      vlan = "pub";
-      ipv4 = "23.190.72.200";
-      ipv6 = "2620:c2:2000::200";
+      vlan = "microvm";
+      ipv4 = "23.190.72.130";
+      ipv6 = "2620:c2:2000:200::130";
     };
     nix-builder = {
       host = "peer2peer";
       index = 2;
       machineID = "951aa18d63c2f8abbd54ac922b00408c";
-      vlan = "pub";
-      ipv4 = "23.190.72.201";
-      ipv6 = "2620:c2:2000::201";
+      vlan = "microvm";
+      ipv4 = "23.190.72.131";
+      ipv6 = "2620:c2:2000:200::131";
     };
   };
 
@@ -71,6 +77,7 @@ let
     name: vm:
     let
       hostCfg = hosts.${vm.host};
+      vlan = vm.vlan or "microvm";
       vfIndex = vm.index - 1;
       hostHex = padHex hostCfg.hostIndex;
       vmHex = padHex vm.index;
@@ -103,7 +110,8 @@ let
       mgmtIp = "10.10.${toString hostCfg.hostIndex}.${toString (vm.index + 1)}";
       mgmtGateway = "10.10.${toString hostCfg.hostIndex}.1";
       vsockCid = 1000 + hostCfg.hostIndex * 100 + vm.index;
-      vlan = vm.vlan or "pub";
+      inherit vlan;
+      vlanId = vlanIds.${vlan};
     };
 
   vms = lib.mapAttrs mkVm rawVms;
@@ -130,6 +138,7 @@ assert lib.assertMsg (
 ) "microvms.nix: duplicate machineID across microVMs";
 {
   inherit
+    vlanIds
     hosts
     vms
     vmsForHost

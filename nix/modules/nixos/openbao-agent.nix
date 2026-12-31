@@ -92,15 +92,12 @@ let
     );
 
   agentConfig = {
-    vault =
-      {
-        address = cfg.address;
-        ca_cert = "${cfg.caCert}";
-      }
-      // lib.optionalAttrs (cfg.authMethod == "cert") {
-        client_cert = certFile;
-        client_key = keyFile;
-      };
+    # Only auto_auth needs mTLS (and it reloads the cert); template requests authenticate
+    # via the agent's X-Vault-Token, so a static top-level client cert goes stale after 48h.
+    vault = {
+      address = cfg.address;
+      ca_cert = "${cfg.caCert}";
+    };
 
     auto_auth = {
       method = [

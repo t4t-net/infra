@@ -94,6 +94,9 @@ in
           {{- if ne .Type "host" -}}
           {{- fail "unauthorized: x5c only signs ssh host certificates" -}}
           {{- end -}}
+          {{- if eq (len .Principals) 0 -}}
+          {{- fail "unauthorized: ssh host cert requires at least one principal" -}}
+          {{- end -}}
           {{- $allowed := list -}}
           {{- range .AuthorizationCrt.DNSNames -}}
           {{- if not (contains "*" .) -}}
@@ -108,13 +111,18 @@ in
           {{- end -}}
           {
             "type": {{ toJson .Type }},
-            "keyId": {{ toJson .KeyID }},
+            "keyId": {{ toJson .AuthorizationCrt.Subject.CommonName }},
             "principals": {{ toJson .Principals }},
-            "extensions": {{ toJson .Extensions }},
-            "criticalOptions": {{ toJson .CriticalOptions }}
+            "extensions": {},
+            "criticalOptions": {}
           }
         '';
+        # sshpop only renews existing ssh host certs; without th type check a user ssh cert
+        # could renew itself nd bypass disableRenewal on th google oidc provisioner
         sshTemplate = pkgs.writeText "ssh.tpl" ''
+          {{- if ne .Type "host" -}}
+          {{- fail "unauthorized: sshpop only renews ssh host certificates" -}}
+          {{- end -}}
           {
             "type": {{ toJson .Type }},
             "keyId": {{ toJson .KeyID }},
@@ -128,8 +136,20 @@ in
         # th claim is a real json bool here. toJson so a missing one is "null" nd not a template error
         # github's org ssh CA maps certs 2 users via th login@github.com extension
         googleSSHTemplate = pkgs.writeText "google-ssh.tpl" ''
+          {{- if ne .Type "user" -}}
+          {{- fail "unauthorized: google oidc only issues ssh user certificates" -}}
+          {{- end -}}
           {{- if or (ne .Token.email "me@ellie.fm") (ne (toJson .Token.email_verified) "true") -}}
           {{- fail "unauthorized: google ssh certificates r only 4 a verified me@ellie.fm" -}}
+          {{- end -}}
+          {{- if eq (len .Principals) 0 -}}
+          {{- fail "unauthorized: ssh user cert requires at least one principal" -}}
+          {{- end -}}
+          {{- $allowedPrincipals := list "ellie" "me" "me@ellie.fm" -}}
+          {{- range .Principals -}}
+          {{- if not (has . $allowedPrincipals) -}}
+          {{- fail "unauthorized: ssh principal isnt allowed for google oidc" -}}
+          {{- end -}}
           {{- end -}}
           {{- $ext := dict -}}
           {{- range $k, $v := .Extensions }}{{ $_ := set $ext $k $v }}{{ end -}}
@@ -169,6 +189,8 @@ in
               name = "sshpop";
               claims = {
                 enableSSHCA = true;
+                defaultHostSSHCertDuration = "168h";
+                maxHostSSHCertDuration = "720h";
               };
               options = {
                 ssh = {
@@ -189,8 +211,8 @@ in
                 in
                 pkgs.lib.toBase64 rootsStr;
               claims = {
-                maxTLSCertDuration = "8h";
-                defaultTLSCertDuration = "2h";
+                defaultHostSSHCertDuration = "4h";
+                maxHostSSHCertDuration = "8h";
                 disableRenewal = true;
                 enableSSHCA = true;
               };
@@ -217,8 +239,8 @@ in
               ];
               claims = {
                 enableSSHCA = true;
-                maxTLSCertDuration = "24h";
-                defaultTLSCertDuration = "24h";
+                defaultUserSSHCertDuration = "8h";
+                maxUserSSHCertDuration = "16h";
                 disableRenewal = true;
               };
               options = {

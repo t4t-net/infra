@@ -445,20 +445,54 @@ func (m *X509Manager) writePair(chain []*x509.Certificate, key crypto.Signer) (b
 }
 
 type http01Server struct {
-	ln     net.Listener
-	srv    *http.Server
-	mu     sync.RWMutex
-	tokens map[string]string
+	ln         net.Listener
+	srv        *http.Server
+	socketPath string
+	mu         sync.RWMutex
+	tokens     map[string]string
 }
 
 func startHTTP01Server(addr string, logger *slog.Logger) (*http01Server, error) {
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return nil, err
+	var (
+		ln         net.Listener
+		socketPath string
+		err        error
+	)
+	if strings.HasPrefix(addr, "unix:") {
+		socketPath = strings.TrimPrefix(addr, "unix:")
+		if socketPath == "" {
+			return nil, errors.New("empty unix socket path")
+		}
+		if dir := filepath.Dir(socketPath); dir != "" && dir != "." {
+			if err := os.MkdirAll(dir, 0o750); err != nil {
+				return nil, fmt.Errorf("create socket directory %q: %w", dir, err)
+			}
+		}
+		if err := os.Remove(socketPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("remove stale socket %q: %w", socketPath, err)
+		}
+		ln, err = net.Listen("unix", socketPath)
+		if err != nil {
+			return nil, err
+		}
+		// The containing directory is 0750 root:nginx (see machine-certificate.nix), so only
+		// root and nginx can traverse it and reach the socket. 0666 lets the nginx worker connect
+		// even though certd runs as root:root and cannot chown the socket to nginx's group.
+		if err := os.Chmod(socketPath, 0o666); err != nil {
+			_ = ln.Close()
+			_ = os.Remove(socketPath)
+			return nil, fmt.Errorf("chmod socket %q: %w", socketPath, err)
+		}
+	} else {
+		ln, err = net.Listen("tcp", addr)
+		if err != nil {
+			return nil, err
+		}
 	}
 	s := &http01Server{
-		ln:     ln,
-		tokens: make(map[string]string),
+		ln:         ln,
+		socketPath: socketPath,
+		tokens:     make(map[string]string),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/acme-challenge/", func(w http.ResponseWriter, r *http.Request) {
@@ -499,6 +533,9 @@ func (s *http01Server) Close() {
 	defer cancel()
 	if err := s.srv.Shutdown(ctx); err != nil {
 		_ = s.srv.Close()
+	}
+	if s.socketPath != "" {
+		_ = os.Remove(s.socketPath)
 	}
 }
 

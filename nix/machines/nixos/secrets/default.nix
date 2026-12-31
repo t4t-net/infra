@@ -97,6 +97,7 @@ in
                   -token-only \
                   name=${config.networking.hostName})"
                 export BAO_TOKEN
+                trap 'bao token revoke -self >/dev/null 2>&1 || true' EXIT
                 bao operator raft snapshot save ${snapshotDir}/raft.snap.tmp
                 mv ${snapshotDir}/raft.snap.tmp ${snapshotDir}/raft.snap
               '';

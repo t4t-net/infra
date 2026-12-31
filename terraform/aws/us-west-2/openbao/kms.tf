@@ -38,12 +38,37 @@ data "aws_iam_policy_document" "this" {
       values   = local.openbao_source_ips
     }
   }
+
+  # explicit deny makes the source-ip boundary authoritative: an Allow granted elsewhere
+  # (role inline policy or IAM delegation) cannot bypass it, and cannot be loosened by accident
+  statement {
+    effect = "Deny"
+
+    principals {
+      type        = "AWS"
+      identifiers = [aws_iam_role.this.arn]
+    }
+
+    actions = ["kms:*"]
+
+    resources = [aws_kms_key.this.arn]
+
+    condition {
+      test     = "NotIpAddress"
+      variable = "aws:SourceIp"
+      values   = local.openbao_source_ips
+    }
+  }
 }
 
 resource "aws_kms_key" "this" {
   description             = "OpenBao sealing key"
   enable_key_rotation     = true
-  deletion_window_in_days = 10
+  deletion_window_in_days = 30
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_kms_key_policy" "this" {

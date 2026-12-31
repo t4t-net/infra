@@ -17,7 +17,8 @@
       }
     ];
     services.plex.enable = true;
-    services.plex.openFirewall = true;
+    services.plex.openFirewall = false;
+    networking.firewall.allowedTCPPorts = [ 32400 ];
     services.plex.dataDir = "/var/lib/plex";
     services.plex.package = pkgs.unstable.plex;
   };

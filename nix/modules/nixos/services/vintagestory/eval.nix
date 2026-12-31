@@ -12,6 +12,7 @@ let
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     FIFO = "/run/vintagestory.stdin"
+    MAX_BODY = 4096
 
     HTML = b"""<!DOCTYPE html>
     <html>
@@ -46,7 +47,7 @@ let
     es.onmessage = e => {
       const atBottom = log.scrollHeight - log.scrollTop <= log.clientHeight + 4;
       const line = document.createElement("div");
-      line.innerHTML = e.data;
+      line.textContent = e.data;
       log.appendChild(line);
       if (atBottom) log.scrollTop = log.scrollHeight;
     };
@@ -94,26 +95,37 @@ let
                 self.send_error(404)
 
         def do_POST(self):
-            if self.path == "/send":
-                length = int(self.headers.get("Content-Length", 0))
-                body = self.rfile.read(length).decode(errors="replace").strip()
-                try:
-                    fd = os.open(FIFO, os.O_WRONLY | os.O_NONBLOCK)
-                    os.write(fd, (body + "\n").encode())
-                    os.close(fd)
-                    self.send_response(200)
-                    self.end_headers()
-                except OSError as e:
-                    msg = str(e).encode()
-                    self.send_response(500)
-                    self.send_header("Content-Length", str(len(msg)))
-                    self.end_headers()
-                    self.wfile.write(msg)
-            else:
+            if self.path != "/send":
                 self.send_error(404)
+                return
+            site = self.headers.get("Sec-Fetch-Site", "")
+            if site not in ("", "same-origin", "none"):
+                self.send_error(403)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self.send_error(400)
+                return
+            if length < 0 or length > MAX_BODY:
+                self.send_error(413)
+                return
+            body = self.rfile.read(length).decode(errors="replace").strip()
+            try:
+                fd = os.open(FIFO, os.O_WRONLY | os.O_NONBLOCK)
+                os.write(fd, (body + "\n").encode())
+                os.close(fd)
+                self.send_response(200)
+                self.end_headers()
+            except OSError as e:
+                msg = str(e).encode()
+                self.send_response(500)
+                self.send_header("Content-Length", str(len(msg)))
+                self.end_headers()
+                self.wfile.write(msg)
 
 
-    ThreadingHTTPServer(("", 4242), Handler).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", 4242), Handler).serve_forever()
   '';
 in
 {

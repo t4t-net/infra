@@ -19,6 +19,7 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -699,5 +700,68 @@ func TestDaemon_ReadyTargetWaitsUntilX509Valid(t *testing.T) {
 	}
 	if !slices.Equal(reloader.started, []string{"certd-certificates-valid.target"}) {
 		t.Fatalf("expected ready target activated after recovery, got %v", reloader.started)
+	}
+}
+
+func TestStartHTTP01Server_UnixSocket(t *testing.T) {
+	sockPath := filepath.Join(t.TempDir(), "run", "http01.sock")
+	if err := os.MkdirAll(filepath.Dir(sockPath), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	// simulate a stale socket/file left behind by an unclean exit
+	if err := os.WriteFile(sockPath, []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	srv, err := startHTTP01Server("unix:"+sockPath, quietLogger())
+	if err != nil {
+		t.Fatalf("startHTTP01Server(unix): %v", err)
+	}
+	t.Cleanup(srv.Close)
+
+	info, err := os.Stat(sockPath)
+	if err != nil {
+		t.Fatalf("stat socket: %v", err)
+	}
+	if info.Mode()&os.ModeSocket == 0 {
+		t.Fatalf("expected unix socket at %s, got mode %v", sockPath, info.Mode())
+	}
+	if info.Mode().Perm() != 0o666 {
+		t.Fatalf("expected socket mode 0666, got %o", info.Mode().Perm())
+	}
+
+	srv.Set("test-token", "test-key-authorization")
+
+	client := &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(ctx, "unix", sockPath)
+			},
+		},
+	}
+	resp, err := client.Get("http://unix/.well-known/acme-challenge/test-token")
+	if err != nil {
+		t.Fatalf("GET over unix socket: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != "test-key-authorization" {
+		t.Fatalf("unexpected challenge response: status=%d body=%q", resp.StatusCode, body)
+	}
+
+	notFound, err := client.Get("http://unix/.well-known/acme-challenge/missing")
+	if err != nil {
+		t.Fatalf("GET missing token over unix socket: %v", err)
+	}
+	_ = notFound.Body.Close()
+	if notFound.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for missing token, got %d", notFound.StatusCode)
+	}
+
+	srv.Close()
+	if _, err := os.Stat(sockPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected socket to be removed on Close, stat err=%v", err)
 	}
 }

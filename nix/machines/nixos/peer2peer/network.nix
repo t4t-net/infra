@@ -303,14 +303,34 @@
     ip46tables -t mangle -N iris-egress
     ip46tables -t mangle -A iris-egress ! -o br0 -j DROP
     ip46tables -t mangle -A iris-egress -p tcp --dport 25 -j DROP
-    iptables -t mangle -A iris-egress -d 10.0.0.0/8,100.64.0.0/10,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,23.190.72.0/24 -j DROP
-    ip6tables -t mangle -A iris-egress -d fc00::/7,2620:c2:2000::/48 -j DROP
+    iptables -t mangle -A iris-egress -d 10.0.0.0/8,100.64.0.0/10,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,23.190.72.0/24,199.255.18.181/32 -j DROP
+    ip6tables -t mangle -A iris-egress -d fc00::/7,2620:c2:2000::/48,2606:7940:32:3c::/120,fe80::/10 -j DROP
     ip46tables -t mangle -A FORWARD -i wg-iris -j iris-egress
+
+    # home-sit gets internet IPv6 via br0, but never our own public prefixes, ULA/tailnet,
+    # link-local, or microvm0
+    ip6tables -t mangle -D FORWARD -i home-sit -j home-sit-egress 2>/dev/null || true
+    ip6tables -t mangle -F home-sit-egress 2>/dev/null || true
+    ip6tables -t mangle -X home-sit-egress 2>/dev/null || true
+    ip6tables -t mangle -N home-sit-egress
+    ip6tables -t mangle -A home-sit-egress -o microvm0 -j DROP
+    ip6tables -t mangle -A home-sit-egress -d 2620:c2:2000::/48 -j DROP
+    ip6tables -t mangle -A home-sit-egress -d 2606:7940:32:3c::/120 -j DROP
+    ip6tables -t mangle -A home-sit-egress -d fc00::/7 -j DROP
+    ip6tables -t mangle -A home-sit-egress -d fe80::/10 -j DROP
+    ip6tables -t mangle -A FORWARD -i home-sit -j home-sit-egress
+
+    # wg-iris is untrusted: no unsolicited inbound to peer2peer itself
+    ip46tables -I nixos-fw 1 -i wg-iris -m conntrack --ctstate ESTABLISHED,RELATED -j nixos-fw-accept
+    ip46tables -I nixos-fw 2 -i wg-iris -j DROP
   '';
   networking.firewall.extraStopCommands = ''
     ip46tables -t mangle -D FORWARD -i wg-iris -j iris-egress 2>/dev/null || true
     ip46tables -t mangle -F iris-egress 2>/dev/null || true
     ip46tables -t mangle -X iris-egress 2>/dev/null || true
+    ip6tables -t mangle -D FORWARD -i home-sit -j home-sit-egress 2>/dev/null || true
+    ip6tables -t mangle -F home-sit-egress 2>/dev/null || true
+    ip6tables -t mangle -X home-sit-egress 2>/dev/null || true
   '';
 
   boot.kernel.sysctl = {
@@ -318,9 +338,4 @@
     "net.ipv6.conf.all.forwarding" = "1";
     "net.ipv6.conf.default.forwarding" = "1";
   };
-
-  networking.firewall.trustedInterfaces = [
-    "home-wg"
-    "home-sit"
-  ];
 }

@@ -11,7 +11,7 @@
           alert = "OpenBaoRootTokenUsed";
           expr = ''_time:5m _SYSTEMD_UNIT:"openbao.service" _HOSTNAME:"secrets" _msg:"{" | unpack_json | filter type:"response" auth.policies:"root" | stats by (request.path, request.operation, request.remote_address) count() as hits | filter hits:>0'';
           labels = {
-            severity = "warn";
+            severity = "page";
             site = "sfo";
           };
           annotations = {
@@ -33,9 +33,9 @@
         }
         {
           alert = "OpenBaoPolicyOrAuthChanged";
-          expr = ''_time:5m _SYSTEMD_UNIT:"openbao.service" _HOSTNAME:"secrets" _msg:"{" | unpack_json | filter type:"response" request.operation:in("create","update","delete") (request.path:~"^sys/policies/" OR request.path:~"^auth/(cert|approle)/") error:"" | stats by (request.path, request.operation, auth.display_name) count() as changes | filter changes:>0'';
+          expr = ''_time:5m _SYSTEMD_UNIT:"openbao.service" _HOSTNAME:"secrets" _msg:"{" | unpack_json | filter type:"response" request.operation:in("create","update","delete","patch") (request.path:~"^sys/(policy|policies|audit|auth|mounts|generate-root|rekey|seal)" OR request.path:~"^identity/" OR request.path:~"^auth/(cert/certs/|cert/config|approle/role/|oidc/config|oidc/role/|token/roles/|token/create-orphan)") error:"" | stats by (request.path, request.operation, auth.display_name) count() as changes | filter changes:>0'';
           labels = {
-            severity = "warn";
+            severity = "page";
             site = "sfo";
           };
           annotations = {
@@ -54,11 +54,23 @@
           alert = "Tier0SshLogin";
           expr = ''_time:5m _SYSTEMD_UNIT:"sshd.service" _HOSTNAME:in("secrets","cert-authority") _msg:"Accepted " | stats by (_HOSTNAME, _msg) count() as logins | filter logins:>0'';
           labels = {
-            severity = "warn";
+            severity = "page";
             site = "sfo";
           };
           annotations = {
             summary = "SSH login on Tier-0 host {{ index .Labels \"_HOSTNAME\" }}";
+            description = "{{ index .Labels \"_HOSTNAME\" }}: {{ index .Labels \"_msg\" }}";
+          };
+        }
+        {
+          alert = "InfraSshLogin";
+          expr = ''_time:5m _SYSTEMD_UNIT:"sshd.service" _HOSTNAME:in("psychoboost","monitoring","ghostholding") _msg:"Accepted " | stats by (_HOSTNAME, _msg) count() as logins | filter logins:>0'';
+          labels = {
+            severity = "warn";
+            site = "sfo";
+          };
+          annotations = {
+            summary = "SSH login on infra host {{ index .Labels \"_HOSTNAME\" }}";
             description = "{{ index .Labels \"_HOSTNAME\" }}: {{ index .Labels \"_msg\" }}";
           };
         }

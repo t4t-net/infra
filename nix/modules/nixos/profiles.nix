@@ -30,7 +30,7 @@ in
         extraPersistDirectories = [
           {
             path = /var/lib/sbctl;
-            mode = "0644";
+            mode = "0700";
             owner = "root";
             group = "root";
           }
@@ -38,7 +38,6 @@ in
       };
       rv32ima.machine.certificate.enable = lib.mkDefault true;
       rv32ima.machine.updateDotfiles.enable = lib.mkDefault true;
-      rv32ima.machine.remote-builder.enable = lib.mkDefault true;
       rv32ima.secrets.enable = lib.mkDefault true;
 
       # LUKS without TPM2/initrd SSH cannot auto-reboot; hosts with TPM2 unlock override allowReboot = true.

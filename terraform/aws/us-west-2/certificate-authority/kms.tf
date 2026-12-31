@@ -16,6 +16,22 @@ data "aws_iam_policy_document" "root-ca-pqc" {
     actions   = ["*"]
     resources = ["*"]
   }
+
+  statement {
+    effect = "Deny"
+    principals {
+      type        = "AWS"
+      identifiers = [aws_iam_user.this.arn]
+    }
+    actions   = ["kms:*"]
+    resources = ["*"]
+
+    condition {
+      test     = "NotIpAddress"
+      variable = "aws:SourceIp"
+      values   = local.ca_source_ips
+    }
+  }
 }
 
 resource "aws_kms_key" "root_ca_pqc" {
@@ -28,6 +44,10 @@ resource "aws_kms_key" "root_ca_pqc" {
   tags = {
     Name = "${var.prefix}-root-ca-mldsa87"
   }
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_kms_alias" "root_ca_pqc" {
@@ -35,7 +55,74 @@ resource "aws_kms_alias" "root_ca_pqc" {
   target_key_id = aws_kms_key.root_ca_pqc.key_id
 }
 
-data "aws_iam_policy_document" "ca_online_signing_key" {
+data "aws_iam_policy_document" "ca_online_signing_key_mldsa" {
+  statement {
+    effect = "Allow"
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"]
+    }
+    actions   = ["*"]
+    resources = ["*"]
+  }
+
+  # explicit deny makes the source-ip boundary authoritative even if another Allow exists
+  statement {
+    effect = "Deny"
+    principals {
+      type        = "AWS"
+      identifiers = [aws_iam_user.this.arn]
+    }
+    actions   = ["kms:*"]
+    resources = ["*"]
+
+    condition {
+      test     = "NotIpAddress"
+      variable = "aws:SourceIp"
+      values   = local.ca_source_ips
+    }
+  }
+
+  statement {
+    effect = "Allow"
+    principals {
+      type        = "AWS"
+      identifiers = [aws_iam_user.this.arn]
+    }
+    actions   = ["kms:GetPublicKey"]
+    resources = ["*"]
+
+    condition {
+      test     = "IpAddress"
+      variable = "aws:SourceIp"
+      values   = local.ca_source_ips
+    }
+  }
+
+  statement {
+    effect = "Allow"
+    principals {
+      type        = "AWS"
+      identifiers = [aws_iam_user.this.arn]
+    }
+    actions   = ["kms:Sign"]
+    resources = ["*"]
+
+    condition {
+      test     = "IpAddress"
+      variable = "aws:SourceIp"
+      values   = local.ca_source_ips
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "kms:SigningAlgorithm"
+      values   = ["ML_DSA_SHAKE_256"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "ca_online_signing_key_p384" {
   statement {
     effect = "Allow"
     principals {
@@ -47,21 +134,56 @@ data "aws_iam_policy_document" "ca_online_signing_key" {
   }
 
   statement {
+    effect = "Deny"
+    principals {
+      type        = "AWS"
+      identifiers = [aws_iam_user.this.arn]
+    }
+    actions   = ["kms:*"]
+    resources = ["*"]
+
+    condition {
+      test     = "NotIpAddress"
+      variable = "aws:SourceIp"
+      values   = local.ca_source_ips
+    }
+  }
+
+  statement {
     effect = "Allow"
     principals {
       type        = "AWS"
       identifiers = [aws_iam_user.this.arn]
     }
-    actions = [
-      "kms:GetPublicKey",
-      "kms:Sign",
-    ]
+    actions   = ["kms:GetPublicKey"]
     resources = ["*"]
 
     condition {
       test     = "IpAddress"
       variable = "aws:SourceIp"
       values   = local.ca_source_ips
+    }
+  }
+
+  statement {
+    effect = "Allow"
+    principals {
+      type        = "AWS"
+      identifiers = [aws_iam_user.this.arn]
+    }
+    actions   = ["kms:Sign"]
+    resources = ["*"]
+
+    condition {
+      test     = "IpAddress"
+      variable = "aws:SourceIp"
+      values   = local.ca_source_ips
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "kms:SigningAlgorithm"
+      values   = ["ECDSA_SHA_384"]
     }
   }
 }
@@ -71,10 +193,14 @@ resource "aws_kms_key" "intermediate_ca_pqc" {
   key_usage                = "SIGN_VERIFY"
   customer_master_key_spec = "ML_DSA_87"
   deletion_window_in_days  = 30
-  policy                   = data.aws_iam_policy_document.ca_online_signing_key.json
+  policy                   = data.aws_iam_policy_document.ca_online_signing_key_mldsa.json
 
   tags = {
     Name = "${var.prefix}-intermediate-ca-mldsa87"
+  }
+
+  lifecycle {
+    prevent_destroy = true
   }
 }
 
@@ -88,10 +214,14 @@ resource "aws_kms_key" "ssh_host_ca_p384" {
   key_usage                = "SIGN_VERIFY"
   customer_master_key_spec = "ECC_NIST_P384"
   deletion_window_in_days  = 30
-  policy                   = data.aws_iam_policy_document.ca_online_signing_key.json
+  policy                   = data.aws_iam_policy_document.ca_online_signing_key_p384.json
 
   tags = {
     Name = "${var.prefix}-ssh-host-ca-p384"
+  }
+
+  lifecycle {
+    prevent_destroy = true
   }
 }
 
@@ -105,10 +235,14 @@ resource "aws_kms_key" "ssh_user_ca_p384" {
   key_usage                = "SIGN_VERIFY"
   customer_master_key_spec = "ECC_NIST_P384"
   deletion_window_in_days  = 30
-  policy                   = data.aws_iam_policy_document.ca_online_signing_key.json
+  policy                   = data.aws_iam_policy_document.ca_online_signing_key_p384.json
 
   tags = {
     Name = "${var.prefix}-ssh-user-ca-p384"
+  }
+
+  lifecycle {
+    prevent_destroy = true
   }
 }
 

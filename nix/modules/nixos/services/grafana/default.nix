@@ -53,10 +53,17 @@
         enable_gzip = true;
       };
 
-      security.secret_key = "$__file{${config.rv32ima.secrets.templates."grafana/secret_key".path}}";
+      security = {
+        secret_key = "$__file{${config.rv32ima.secrets.templates."grafana/secret_key".path}}";
+        cookie_secure = true;
+      };
 
+      "auth.basic".enabled = false;
+      auth.disable_login_form = true;
       "auth.generic_oauth" = {
         enabled = true;
+        # safe with role_attribute_strict = true below: non-me@ellie.fm logins are rejected
+        # before signup, while allowing me@ellie.fm to bootstrap on a fresh grafana DB
         allow_sign_up = true;
         auto_login = true;
         client_id = "dd4efe4bf9d92db1e95231ae158d4adc";
@@ -67,7 +74,9 @@
         token_url = "https://tsidp.tail09d5b.ts.net/token";
         api_url = "https://tsidp.tail09d5b.ts.net/userinfo";
         login_attribute_path = "email";
-        role_attribute_path = "role";
+        # tsidp doesn't provide a role claim; map only me@ellie.fm to GrafanaAdmin
+        role_attribute_path = "email == 'me@ellie.fm' && 'GrafanaAdmin'";
+        role_attribute_strict = true;
       };
 
       database = {

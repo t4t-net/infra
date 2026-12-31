@@ -143,8 +143,8 @@ in
 
     http01ListenAddr = lib.mkOption {
       type = lib.types.str;
-      default = if config.services.nginx.enable then "127.0.0.1:1360" else ":80";
-      description = "Address for certd's ephemeral HTTP-01 challenge server.";
+      default = if config.services.nginx.enable then "unix:/run/certd/http01.sock" else ":80";
+      description = "Address for certd's ephemeral HTTP-01 challenge server (tcp addr or unix:/path).";
     };
 
     checkEvery = lib.mkOption {
@@ -209,6 +209,9 @@ in
 
         systemd.tmpfiles.rules = [
           "d ${cfg.stateDir} 0750 root ${cfg.group} -"
+        ]
+        ++ lib.optionals (config.services.nginx.enable && lib.hasPrefix "unix:" cfg.http01ListenAddr) [
+          "d ${builtins.dirOf (lib.removePrefix "unix:" cfg.http01ListenAddr)} 0750 root ${config.services.nginx.group} -"
         ];
 
         networking.firewall.allowedTCPPorts = [ 80 ];
@@ -221,23 +224,41 @@ in
           ++ cfg.extraDomainNames;
           locations."/.well-known/acme-challenge/" = {
             proxyPass =
-              let
-                target =
-                  if lib.hasPrefix ":" cfg.http01ListenAddr then
-                    "127.0.0.1${cfg.http01ListenAddr}"
-                  else
-                    cfg.http01ListenAddr;
-              in
-              "http://${target}";
+              if lib.hasPrefix "unix:" cfg.http01ListenAddr then
+                # trailing colon = unix socket with no URI, preserves the full request URI
+                "http://${cfg.http01ListenAddr}:"
+              else
+                let
+                  target =
+                    if lib.hasPrefix ":" cfg.http01ListenAddr then
+                      "127.0.0.1${cfg.http01ListenAddr}"
+                    else
+                      cfg.http01ListenAddr;
+                in
+                "http://${target}";
             extraConfig = "proxy_set_header Host $host;";
           };
         };
 
-        # Trust t4t.net SSH host certificates (ECDSA P-384) for all users on this machine.
+        # Trust t4t.net SSH host certificates (ECDSA P-384) only for fleet names, not any host.
         programs.ssh.knownHosts."t4t.net-ssh-ca-p384" = {
           certAuthority = true;
           hostNames = [
-            "*"
+            "*.sea.t4t.net"
+            "*.sfo.t4t.net"
+            "*.home.t4t.net"
+            "*.tail09d5b.ts.net"
+            # short hostnames used by ssh + Nix distributed builds
+            "canary"
+            "cert-authority"
+            "experimental-skin"
+            "ghostholding"
+            "iris"
+            "monitoring"
+            "pawpatch"
+            "peer2peer"
+            "psychoboost"
+            "secrets"
           ];
           publicKey = lib.fileContents cfg.sshHostCA;
         };

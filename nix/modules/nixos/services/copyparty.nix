@@ -44,7 +44,7 @@ in
             e2d = true;
             d2t = true;
             fk = 4;
-            chmod_f = "755";
+            chmod_f = "644";
             chmod_d = "755";
           };
         };
@@ -63,11 +63,19 @@ in
       }
     ];
 
+    systemd.tmpfiles.rules = [
+      "d /var/cache/copyparty 0700 copyparty copyparty -"
+    ];
+
     services.copyparty.enable = true;
     services.copyparty.settings = {
       e2dsa = true;
       e2ts = true;
       ansi = true;
+
+      i = "127.0.0.1";
+      "no-reload" = true;
+      hist = "/var/cache/copyparty";
 
       rproxy = 1;
       idp-h-usr = "Tailscale-User-Login";

@@ -39,7 +39,9 @@ in
     ];
 
     services.nzbget.enable = true;
-    services.nzbget.settings = cfg.settings;
+    services.nzbget.settings = cfg.settings // {
+      ControlIP = "127.0.0.1";
+    };
 
     rv32ima.machine.tailscale.services.${cfg.tailscaleService} = {
       targetUnit = "nzbget.service";

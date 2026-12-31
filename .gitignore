@@ -4,5 +4,6 @@ nix/result
 .direnv
 
 .terragrunt-cache/
+terraform/openbao/nix-generated.tf.json
 __pycache__/
 .claude/worktrees/

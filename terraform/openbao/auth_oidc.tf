@@ -18,8 +18,8 @@ resource "vault_jwt_auth_backend_role" "admin" {
   user_claim     = "email"
   oidc_scopes    = ["openid", "profile", "email"]
   token_policies = [vault_policy.admin.name]
-  token_ttl      = 28800
-  token_max_ttl  = 86400
+  token_ttl      = 7200
+  token_max_ttl  = 28800
 
   allowed_redirect_uris = [
     "http://localhost:8250/oidc/callback",

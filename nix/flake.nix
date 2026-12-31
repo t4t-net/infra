@@ -82,6 +82,11 @@
       url = "github:lucperkins/systemd.nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    terranix = {
+      url = "github:terranix/terranix";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.flake-parts.follows = "flake-parts";
+    };
   };
 
   outputs =
@@ -322,6 +327,15 @@
             packages = {
               inherit (pkgs.rv32ima) certd tailscale-acl-sync;
               tailscale-desired-json = (pkgs.formats.json { }).generate "tailscale-desired.json" self.lib.tailscaleDesired;
+              openbao-terranix = inputs.terranix.lib.terranixConfiguration {
+                inherit pkgs;
+                modules = [
+                  (import ./lib/openbaoTerranix.nix {
+                    lib = pkgs.lib;
+                    nixosConfigurations = inputs.self.nixosConfigurations;
+                  })
+                ];
+              };
             };
 
             devShells.default = pkgs.rv32ima.shell;

@@ -32,11 +32,6 @@ variable "admin_emails" {
   default     = ["me@ellie.fm"]
 }
 
-variable "fleet_allowed_common_names" {
-  type        = list(string)
-  description = "Allowed certificate Common Names for the shared fleet auth/cert role (must be passed explicitly by terragrunt.hcl; no wildcard default)"
-}
-
 variable "approle_bound_cidrs" {
   type        = map(list(string))
   description = "Tailscale v4/v6 CIDRs bound to AppRole hosts (experimental-skin, iris)"

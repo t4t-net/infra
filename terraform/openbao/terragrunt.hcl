@@ -4,6 +4,17 @@ include "root" {
 
 terraform {
   source = "."
+
+  before_hook "terranix" {
+    commands = ["init", "plan", "apply", "validate", "refresh", "output"]
+    execute = [
+      "bash",
+      "-euo",
+      "pipefail",
+      "-c",
+      "out=$(nix build --no-link --print-out-paths '${get_repo_root()}/nix#openbao-terranix') && install -m 0644 \"$out\" nix-generated.tf.json",
+    ]
+  }
 }
 
 inputs = {
@@ -12,16 +23,4 @@ inputs = {
 
   tsidp_discovery_url = "https://tsidp.tail09d5b.ts.net"
   admin_emails        = ["me@ellie.fm"]
-
-  # explicit host list instead of *.sfo.t4t.net so untrusted hosts like iris.sfo.t4t.net
-  # cant mint an ACME leaf nd auth 2 th fleet cert role 4 kv/data/shared/*
-  fleet_allowed_common_names = [
-    "cert-authority.sfo.t4t.net",
-    "ghostholding.sea.t4t.net",
-    "monitoring.sfo.t4t.net",
-    "pawpatch.sea.t4t.net",
-    "peer2peer.sea.t4t.net",
-    "psychoboost.sea.t4t.net",
-    "secrets.sfo.t4t.net",
-  ]
 }

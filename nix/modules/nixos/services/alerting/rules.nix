@@ -588,6 +588,16 @@
             description = "restic repo {{ $labels.repo }} on {{ $labels.tailscale_hostname }} hasn't recorded a fresh snapshot in {{ $value | humanizeDuration }}.";
           };
         }
+        {
+          alert = "ResticBackupMetricsMissing";
+          expr = ''node_systemd_unit_state{job="tailscale-node-exporter", name=~"restic-backups-.*\\.timer", state="active"} == 1 unless on(tailscale_hostname) count by (tailscale_hostname) (restic_backup_last_success_timestamp_seconds{job="tailscale-node-exporter"}) > 0'';
+          "for" = "30m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "restic timers active on {{ $labels.tailscale_hostname }} but no restic backup metrics found";
+            description = "{{ $labels.name }} is active on {{ $labels.tailscale_hostname }}, but node_exporter has no restic_backup_last_success_timestamp_seconds series for that host (metrics script broken or never ran since boot?).";
+          };
+        }
       ];
     }
 
@@ -638,6 +648,16 @@
           annotations = {
             summary = "vmagent tailscalesd HTTP SD discovery errors";
             description = "vmagent failed to fetch targets from {{ $labels.url }} (check podman-tailscalesd / Tailscale OAuth token).";
+          };
+        }
+        {
+          alert = "JournalUploadInactive";
+          expr = ''node_systemd_unit_state{job="tailscale-node-exporter", name="systemd-journal-upload.service", state="active"} == 0'';
+          "for" = "10m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "journal-upload inactive on {{ $labels.tailscale_hostname }}";
+            description = "systemd-journal-upload.service on {{ $labels.tailscale_hostname }} has not been active for 10 minutes; SIEM logs from this host may be missing.";
           };
         }
       ];

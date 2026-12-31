@@ -16,7 +16,7 @@ in
 
     url = lib.mkOption {
       type = lib.types.str;
-      default = "http://monitoring.tail09d5b.ts.net:9427/insert/journald";
+      default = "https://monitoring.tail09d5b.ts.net:9427/insert/journald";
       description = "VictoriaLogs journald ingestion endpoint";
     };
 
@@ -35,6 +35,9 @@ in
       # before VictoriaLogs sends its HTTP 200 response.
       settings.Upload = {
         URL = cfg.url;
+      } // lib.optionalAttrs (lib.hasPrefix "https://" cfg.url) {
+        # verify monitoring's leaf against the system trust bundle (contains root-ca-pqc.crt)
+        TrustedCertificateFile = "/etc/ssl/certs/ca-certificates.crt";
       };
     };
 

@@ -59,17 +59,17 @@ let
       host = "peer2peer";
       index = 1;
       machineID = "f2a4c81e9b3d4a6f8c2e1d5b7a9034e1";
-      vlan = "pub";
-      ipv4 = "23.190.72.200";
-      ipv6 = "2620:c2:2000::200";
+      vlan = "microvm";
+      ipv4 = "23.190.72.130";
+      ipv6 = "2620:c2:2000:200::130";
     };
     nix-builder = {
       host = "peer2peer";
       index = 2;
       machineID = "951aa18d63c2f8abbd54ac922b00408c";
-      vlan = "pub";
-      ipv4 = "23.190.72.201";
-      ipv6 = "2620:c2:2000::201";
+      vlan = "microvm";
+      ipv4 = "23.190.72.131";
+      ipv6 = "2620:c2:2000:200::131";
     };
   };
 
@@ -77,7 +77,7 @@ let
     name: vm:
     let
       hostCfg = hosts.${vm.host};
-      vlan = vm.vlan or "pub";
+      vlan = vm.vlan or "microvm";
       vfIndex = vm.index - 1;
       hostHex = padHex hostCfg.hostIndex;
       vmHex = padHex vm.index;

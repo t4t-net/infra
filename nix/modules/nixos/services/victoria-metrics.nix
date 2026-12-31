@@ -370,7 +370,7 @@ in
           module = "http_2xx";
           targets = [
             {
-              targets = [ "https://ca.t4t.net/health" ];
+              targets = [ "https://cert-authority.tail09d5b.ts.net/health" ];
               labels = {
                 service = "step-ca";
                 site = "sfo";

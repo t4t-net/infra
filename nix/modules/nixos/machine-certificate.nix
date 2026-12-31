@@ -74,8 +74,14 @@ in
 
     caUrl = lib.mkOption {
       type = lib.types.str;
-      default = "https://ca.t4t.net";
+      default = "https://cert-authority.tail09d5b.ts.net";
       description = "Base URL of the step-ca authority.";
+    };
+
+    proxy = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Optional HTTP/HTTPS proxy URL for hosts reaching step-ca through a userspace tailscale proxy (e.g. ghostholding).";
     };
 
     directoryUrl = lib.mkOption {
@@ -320,6 +326,16 @@ in
                 "AF_INET6"
                 "AF_UNIX"
               ];
+            }
+            // lib.optionalAttrs (cfg.proxy != null) {
+              Environment = {
+                HTTP_PROXY = cfg.proxy;
+                HTTPS_PROXY = cfg.proxy;
+                http_proxy = cfg.proxy;
+                https_proxy = cfg.proxy;
+                NO_PROXY = "localhost,127.0.0.1,::1";
+                no_proxy = "localhost,127.0.0.1,::1";
+              };
             };
             Install.WantedBy = [ "multi-user.target" ];
           };

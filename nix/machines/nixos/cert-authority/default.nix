@@ -42,6 +42,42 @@
             ];
             ip = [ "tcp:80" ];
           }
+          # step-ca HTTPS is Tailscale-only. Only legitimate callers (admins/members,
+          # infra hosts like monitoring, nd certd on microVM/builder workloads) may reach :443.
+          # untrusted tags (iris, llm, pod4) r deliberately not granted.
+          {
+            src = [
+              "autogroup:admin"
+              "autogroup:members"
+              "tag:infra"
+              "tag:microvm"
+              "tag:nix-builder"
+            ];
+            dst = [ "tag:ca" ];
+            ip = [ "tcp:443" ];
+          }
+        ];
+        tests = [
+          {
+            src = "tag:infra";
+            accept = [ "tag:ca:443" ];
+          }
+          {
+            src = "tag:microvm";
+            accept = [ "tag:ca:443" ];
+          }
+          {
+            src = "tag:nix-builder";
+            accept = [ "tag:ca:443" ];
+          }
+          {
+            src = "tag:iris";
+            deny = [ "tag:ca:443" ];
+          }
+          {
+            src = "tag:llm";
+            deny = [ "tag:ca:443" ];
+          }
         ];
       };
     };

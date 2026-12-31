@@ -253,8 +253,8 @@
           "for" = "2m";
           labels.severity = "page";
           annotations = {
-            summary = "step-ca (ca.t4t.net/health) is down";
-            description = "HTTPS probe to https://ca.t4t.net/health from monitoring has failed for 2 minutes.";
+            summary = "step-ca (cert-authority.tail09d5b.ts.net/health) is down";
+            description = "HTTPS probe to https://cert-authority.tail09d5b.ts.net/health from monitoring has failed for 2 minutes.";
           };
         }
         {

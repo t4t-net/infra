@@ -5,6 +5,9 @@
   inputs,
   ...
 }:
+let
+  cfg = config.rv32ima.machine.tailscale;
+in
 {
   options = {
     rv32ima.machine.tailscale.enable = lib.mkEnableOption "tailscale";
@@ -76,6 +79,15 @@
       type = lib.types.nullOr lib.types.str;
       default = null;
       description = "Optional pinned Tailscale nodeId (e.g. from `tailscale status --json` or Tailscale API) so tailscale-acl-sync binds tags to an immutable node identity instead of hostname.";
+    };
+
+    rv32ima.machine.tailscale.userspaceNetworking = {
+      enable = lib.mkEnableOption "userspace-networking Tailscale (no tun interface, no kernel routes, outbound HTTP proxy)";
+      outboundHttpProxyListen = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = "localhost:1055";
+        description = "Listen address passed to --outbound-http-proxy-listen when userspaceNetworking is enabled.";
+      };
     };
 
     rv32ima.machine.tailscale.autoApproveServices = lib.mkOption {
@@ -156,10 +168,18 @@
   config = lib.mkIf config.rv32ima.machine.tailscale.enable {
     services.tailscale.enable = true;
     services.tailscale.package = pkgs.unstable.tailscale;
-    services.tailscale.openFirewall = true;
-    services.tailscale.useRoutingFeatures = "both";
-    services.tailscale.extraSetFlags = [ "--accept-routes" ];
-    networking.firewall.trustedInterfaces = [ "tailscale0" ];
+
+    services.tailscale.openFirewall = !cfg.userspaceNetworking.enable;
+    services.tailscale.useRoutingFeatures = lib.mkIf (!cfg.userspaceNetworking.enable) "both";
+    services.tailscale.extraSetFlags = lib.mkIf (!cfg.userspaceNetworking.enable) [ "--accept-routes" ];
+    networking.firewall.trustedInterfaces = lib.mkIf (!cfg.userspaceNetworking.enable) [ "tailscale0" ];
+
+    services.tailscale.interfaceName = lib.mkIf cfg.userspaceNetworking.enable "userspace-networking";
+    services.tailscale.extraDaemonFlags = lib.mkIf cfg.userspaceNetworking.enable (
+      lib.optional (
+        cfg.userspaceNetworking.outboundHttpProxyListen != null
+      ) "--outbound-http-proxy-listen=${cfg.userspaceNetworking.outboundHttpProxyListen}"
+    );
 
     systemd-nix =
       { systemd, ... }:

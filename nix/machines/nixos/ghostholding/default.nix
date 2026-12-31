@@ -50,19 +50,15 @@
 
     networking.hostId = "35a29483";
 
-    # userspace tailscale below, so leave rv32ima.machine.tailscale.enable = false nd just declare tags
+    # userspace tailscale means no tun, no routes and no MagicDNS, so nothing on the box can reach the
+    # tailnet directly. tailscaled's http proxy can (and resolves ts.net names itself), so secrets,
+    # logShipper, hydraDeploy and certificate go through localhost:1055
     rv32ima.machine.tailscale = {
+      enable = true;
+      userspaceNetworking.enable = true;
       tags = [ "tag:infra" ];
       policy.tagOwners."tag:infra" = [ "autogroup:admin" ];
     };
-
-    services.tailscale.enable = true;
-    services.tailscale.openFirewall = false;
-    services.tailscale.interfaceName = "userspace-networking";
-    # userspace tailscale means no tun, no routes and no MagicDNS, so nothing on the box can reach the
-    # tailnet directly. tailscaled's http proxy can (and resolves ts.net names itself), so hydra-deploy
-    # goes through that
-    services.tailscale.extraDaemonFlags = [ "--outbound-http-proxy-listen=localhost:1055" ];
 
     services.openssh.enable = true;
     services.openssh.openFirewall = false;

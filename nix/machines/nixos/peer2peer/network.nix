@@ -59,7 +59,13 @@ in
       Name = "br0";
       MACAddress = "38:05:25:37:2b:d0";
     };
-    bridgeConfig.VLANFiltering = true;
+    # Intel ice switchdev VF representors only support ONE VLAN per port: if the bridge
+    # assigns default PVID 1 on enslave, systemd-networkd's step-1 add of VLAN 200 hits
+    # -EEXIST before step-2 can delete VLAN 1. Disable DefaultPVID so ports start clean.
+    bridgeConfig = {
+      VLANFiltering = true;
+      DefaultPVID = "none";
+    };
   };
 
   systemd.network.networks = {

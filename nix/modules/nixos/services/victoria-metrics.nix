@@ -144,6 +144,12 @@ in
       configFile = blackboxConfig;
     };
 
+    # Go caches /etc/ssl/certs/ca-bundle.crt once at process startup (sync.Once), so restart
+    # blackbox_exporter whenever security.pki.certificates rotates
+    systemd.services.prometheus-blackbox-exporter.restartTriggers = [
+      config.environment.etc."ssl/certs/ca-bundle.crt".source
+    ];
+
     services.vmagent.enable = true;
     services.vmagent.remoteWrite.url = "http://127.0.0.1:8428/api/v1/write";
     services.vmagent.prometheusConfig = {

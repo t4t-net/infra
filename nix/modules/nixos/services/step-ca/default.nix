@@ -153,9 +153,9 @@ in
               name = "acme";
               forceCN = true;
               claims = {
-                # certd renews at 1/3 remaining (30 days on a 90d leaf)
-                maxTLSCertDuration = "2160h";
-                defaultTLSCertDuration = "2160h";
+                # short-lived 48h machine leaves; certd renews at 1/3 remaining (~32h in, 16h retry buffer)
+                maxTLSCertDuration = "48h";
+                defaultTLSCertDuration = "48h";
               };
               termsOfService = "";
               website = "";

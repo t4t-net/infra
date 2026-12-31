@@ -259,7 +259,7 @@ in
             };
           };
         };
-        crt = "${intermediateCA}";
+        crt = "${intermediateCAPQC}";
         db = {
           dataSource = "postgresql://step-ca?host=/run/postgresql";
           database = "step-ca";
@@ -268,14 +268,16 @@ in
         dnsNames = [ "ca.t4t.net" ];
         federatedRoots = null;
         insecureAddress = "";
-        key = "awskms:key-id=e21f49a2-ef9f-4e87-9291-f5796f88727e";
+        # ML-DSA-87 intermediate CA (rotated from legacy P-256 e21f49a2-ef9f-4e87-9291-f5796f88727e)
+        key = "awskms:key-id=2ba125c4-5a45-4f08-ae40-6f1a97b23c8a";
         logger = {
           format = "text";
         };
-        root = "${rootCA}";
+        root = "${rootCAPQC}";
         ssh = {
-          hostKey = "awskms:key-id=f4f61975-422d-4f32-be56-33fe4a478b8e";
-          userKey = "awskms:key-id=a369ada2-91e7-40fa-a40d-97b4613585cd";
+          # ECDSA P-384 SSH CAs (rotated from legacy P-256 f4f61975-... / a369ada2-...)
+          hostKey = "awskms:key-id=5cad9cef-f954-41b4-974e-4fb3a7579ba3";
+          userKey = "awskms:key-id=1af75ae2-8499-4a05-880c-6d756a7533b4";
         };
         kms = {
           type = "awskms";

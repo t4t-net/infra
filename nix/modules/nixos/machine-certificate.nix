@@ -105,7 +105,7 @@ in
 
     sshHostCA = lib.mkOption {
       type = lib.types.path;
-      default = ../../../certificates/ssh-host-ca.pub;
+      default = ../../../certificates/ssh-host-ca-p384.pub;
       description = "SSH Host CA public key used to verify SSH host certificates.";
     };
 
@@ -243,14 +243,14 @@ in
           hostNames = [
             "*"
           ];
-          publicKey = lib.fileContents cfg.sshHostCA;
+          publicKey = lib.fileContents ../../../certificates/ssh-host-ca.pub;
         };
         programs.ssh.knownHosts."t4t.net-ssh-ca-p384" = {
           certAuthority = true;
           hostNames = [
             "*"
           ];
-          publicKey = lib.fileContents ../../../certificates/ssh-host-ca-p384.pub;
+          publicKey = lib.fileContents cfg.sshHostCA;
         };
 
         services.openssh.extraConfig = ''

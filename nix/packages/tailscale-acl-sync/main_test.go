@@ -130,7 +130,7 @@ func TestEndToEndSyncOrderingAndIdempotency(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v2/tailnet/-/devices":
 			callOrder = append(callOrder, "list-devices")
 			_, _ = w.Write([]byte(`{"devices":[
-				{"id":"dev-1","hostname":"monitoring","tags":["tag:old"]},
+				{"id":"dev-1","hostname":"monitoring","name":"monitoring.tailnet.ts.net","tags":["tag:old","tag:monitoring"]},
 				{"id":"dev-2","hostname":"secrets","tags":["tag:secrets"]},
 				{"id":"dev-3","hostname":"ellie-macbook","tags":[]}
 			]}`))
@@ -260,5 +260,206 @@ func TestValidationFailureBlocksApplyAndTags(t *testing.T) {
 	}
 	if setCalled || devicesCalled {
 		t.Errorf("expected neither SetACL (%v) nor ListDevices (%v) to be called after validation failure", setCalled, devicesCalled)
+	}
+}
+
+func newMockTailscaleClient(t *testing.T, devicesJSON string) (*TailscaleClient, *map[string][]string) {
+	t.Helper()
+	updated := map[string][]string{}
+	hc := newTestHTTPClient(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v2/tailnet/-/devices":
+			_, _ = w.Write([]byte(`{"devices":` + devicesJSON + `}`))
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v2/device/") && strings.HasSuffix(r.URL.Path, "/tags"):
+			var req struct {
+				Tags []string `json:"tags"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			updated[r.URL.Path] = req.Tags
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.Error(w, "not found", http.StatusNotFound)
+		}
+	})
+	return &TailscaleClient{
+		baseURL:    "http://tailscale.test",
+		tailnet:    "-",
+		token:      "tok",
+		httpClient: hc,
+	}, &updated
+}
+
+func TestReconcilePinnedNodeIDByIdentity(t *testing.T) {
+	cases := []struct {
+		name       string
+		pinnedID   string
+		matchField string
+	}{
+		{name: "matches NodeID", pinnedID: "node-real", matchField: "nodeId"},
+		{name: "matches ID", pinnedID: "dev-real", matchField: "id"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client, updated := newMockTailscaleClient(t, `[
+				{"id":"dev-impostor","nodeId":"node-impostor","hostname":"secrets","name":"secrets.tailnet.ts.net","tags":[]},
+				{"id":"dev-real","nodeId":"node-real","hostname":"renamed-host","name":"renamed-host.tailnet.ts.net","tags":[]}
+			]`)
+			var stdout, stderr bytes.Buffer
+			err := reconcileDeviceTags(
+				context.Background(),
+				client,
+				map[string][]string{"secrets": {"tag:secrets"}},
+				map[string]string{"secrets": tc.pinnedID},
+				false,
+				&stdout,
+				&stderr,
+			)
+			if err != nil {
+				t.Fatalf("reconcileDeviceTags failed: %v\nstderr: %s", err, stderr.String())
+			}
+			if len(*updated) != 1 {
+				t.Fatalf("updated = %v, want exactly one update", *updated)
+			}
+			got, ok := (*updated)["/api/v2/device/dev-real/tags"]
+			if !ok {
+				t.Fatalf("expected pinned real device dev-real to be updated, got %v", *updated)
+			}
+			if !slices.Equal(got, []string{"tag:secrets"}) {
+				t.Errorf("updated tags = %v, want [tag:secrets]", got)
+			}
+			if _, bad := (*updated)["/api/v2/device/dev-impostor/tags"]; bad {
+				t.Errorf("impostor device with same hostname must not be tagged")
+			}
+		})
+	}
+}
+
+func TestReconcilePinnedNodeIDMissingNoFallback(t *testing.T) {
+	client, updated := newMockTailscaleClient(t, `[
+		{"id":"dev-impostor","nodeId":"node-impostor","hostname":"secrets","name":"secrets.tailnet.ts.net","tags":["tag:secrets"]}
+	]`)
+	var stdout, stderr bytes.Buffer
+	err := reconcileDeviceTags(
+		context.Background(),
+		client,
+		map[string][]string{"secrets": {"tag:secrets"}},
+		map[string]string{"secrets": "node-missing"},
+		false,
+		&stdout,
+		&stderr,
+	)
+	if err != nil {
+		t.Fatalf("reconcileDeviceTags failed: %v", err)
+	}
+	if len(*updated) != 0 {
+		t.Errorf("expected no updates when pinned nodeId missing, got %v", *updated)
+	}
+	if !strings.Contains(stderr.String(), "node-missing") || !strings.Contains(stderr.String(), "not found in tailnet") {
+		t.Errorf("expected missing pinned nodeId warning, got: %s", stderr.String())
+	}
+}
+
+func TestReconcileUnpinnedRefusesUntaggedDevice(t *testing.T) {
+	client, updated := newMockTailscaleClient(t, `[
+		{"id":"dev-user","nodeId":"node-user","hostname":"secrets","name":"secrets.tailnet.ts.net","tags":[]}
+	]`)
+	var stdout, stderr bytes.Buffer
+	err := reconcileDeviceTags(
+		context.Background(),
+		client,
+		map[string][]string{"secrets": {"tag:secrets"}},
+		nil,
+		false,
+		&stdout,
+		&stderr,
+	)
+	if err != nil {
+		t.Fatalf("reconcileDeviceTags failed: %v", err)
+	}
+	if len(*updated) != 0 {
+		t.Errorf("unpinned host must not tag untagged device, got updates %v", *updated)
+	}
+	if !strings.Contains(stderr.String(), "refusing to tag untagged device") {
+		t.Errorf("expected security warning about untagged device, got: %s", stderr.String())
+	}
+}
+
+func TestReconcileUnpinnedRefusesCrossTierEscalation(t *testing.T) {
+	client, updated := newMockTailscaleClient(t, `[
+		{"id":"dev-iris","nodeId":"node-iris","hostname":"secrets","name":"secrets.tailnet.ts.net","tags":["tag:iris"]}
+	]`)
+	var stdout, stderr bytes.Buffer
+	err := reconcileDeviceTags(
+		context.Background(),
+		client,
+		map[string][]string{"secrets": {"tag:secrets"}},
+		nil,
+		false,
+		&stdout,
+		&stderr,
+	)
+	if err != nil {
+		t.Fatalf("reconcileDeviceTags failed: %v", err)
+	}
+	if len(*updated) != 0 {
+		t.Errorf("unpinned host must not escalate across disjoint tags, got updates %v", *updated)
+	}
+	if !strings.Contains(stderr.String(), "refusing cross-tier tag escalation") {
+		t.Errorf("expected security warning about cross-tier escalation, got: %s", stderr.String())
+	}
+}
+
+func TestReconcileUnpinnedRefusesHostnameMagicDNSMismatch(t *testing.T) {
+	client, updated := newMockTailscaleClient(t, `[
+		{"id":"dev-spoof","nodeId":"node-spoof","hostname":"secrets","name":"impostor.tailnet.ts.net","tags":["tag:secrets","tag:extra"]}
+	]`)
+	var stdout, stderr bytes.Buffer
+	err := reconcileDeviceTags(
+		context.Background(),
+		client,
+		map[string][]string{"secrets": {"tag:secrets"}},
+		nil,
+		false,
+		&stdout,
+		&stderr,
+	)
+	if err != nil {
+		t.Fatalf("reconcileDeviceTags failed: %v", err)
+	}
+	if len(*updated) != 0 {
+		t.Errorf("unpinned host must refuse Hostname/MagicDNS mismatch, got updates %v", *updated)
+	}
+	if !strings.Contains(stderr.String(), "MagicDNS name") {
+		t.Errorf("expected security warning about MagicDNS mismatch, got: %s", stderr.String())
+	}
+}
+
+func TestReconcileUnpinnedLegitimateSharedTagUpdate(t *testing.T) {
+	client, updated := newMockTailscaleClient(t, `[
+		{"id":"dev-infra","nodeId":"node-infra","hostname":"infra","name":"infra.tailnet.ts.net","tags":["tag:infra"]}
+	]`)
+	var stdout, stderr bytes.Buffer
+	err := reconcileDeviceTags(
+		context.Background(),
+		client,
+		map[string][]string{"infra": {"tag:infra", "tag:monitoring"}},
+		nil,
+		false,
+		&stdout,
+		&stderr,
+	)
+	if err != nil {
+		t.Fatalf("reconcileDeviceTags failed: %v\nstderr: %s", err, stderr.String())
+	}
+	got, ok := (*updated)["/api/v2/device/dev-infra/tags"]
+	if !ok {
+		t.Fatalf("expected dev-infra to be updated, got %v (stderr: %s)", *updated, stderr.String())
+	}
+	if !slices.Equal(got, []string{"tag:infra", "tag:monitoring"}) {
+		t.Errorf("updated tags = %v, want [tag:infra tag:monitoring]", got)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("expected no security warnings, got: %s", stderr.String())
 	}
 }

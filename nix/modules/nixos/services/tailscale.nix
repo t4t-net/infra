@@ -72,6 +72,12 @@
       description = "Tailscale tags to reconcile onto this host (matched by networking.hostName).";
     };
 
+    rv32ima.machine.tailscale.nodeId = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "Optional pinned Tailscale nodeId (e.g. from `tailscale status --json` or Tailscale API) so tailscale-acl-sync binds tags to an immutable node identity instead of hostname.";
+    };
+
     rv32ima.machine.tailscale.autoApproveServices = lib.mkOption {
       type = lib.types.bool;
       default = false;

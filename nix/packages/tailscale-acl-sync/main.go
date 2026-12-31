@@ -136,10 +136,19 @@ func run(ctx context.Context, opts Options, stdout, stderr io.Writer) error {
 		return nil
 	}
 
-	return reconcileDeviceTags(ctx, client, desired.DeviceTags, opts.DryRun, stdout, stderr)
+	return reconcileDeviceTags(ctx, client, desired.DeviceTags, desired.DeviceNodeIds, opts.DryRun, stdout, stderr)
 }
 
-func reconcileDeviceTags(ctx context.Context, client *TailscaleClient, desired map[string][]string, dryRun bool, stdout, stderr io.Writer) error {
+func sharesAnyTag(a, b []string) bool {
+	for _, t := range a {
+		if slices.Contains(b, t) {
+			return true
+		}
+	}
+	return false
+}
+
+func reconcileDeviceTags(ctx context.Context, client *TailscaleClient, desired map[string][]string, pinnedNodeIDs map[string]string, dryRun bool, stdout, stderr io.Writer) error {
 	devices, err := client.ListDevices(ctx)
 	if err != nil {
 		return err
@@ -160,17 +169,57 @@ func reconcileDeviceTags(ctx context.Context, client *TailscaleClient, desired m
 	var errs []string
 	for _, host := range hosts {
 		wantTags := NormalizeTags(desired[host])
-		matches := byHost[strings.ToLower(host)]
-		if len(matches) == 0 {
-			fmt.Fprintf(stderr, "tags: warning: host %q not found in tailnet, skipping\n", host)
-			continue
-		}
-		if len(matches) > 1 {
-			fmt.Fprintf(stderr, "tags: warning: multiple tailnet devices match hostname %q (%d found), skipping\n", host, len(matches))
-			continue
+		pinnedID := strings.TrimSpace(pinnedNodeIDs[host])
+		var dev Device
+
+		if pinnedID != "" {
+			// Pinned nodeId: bind strictly to immutable device identity, never hostname.
+			var matches []Device
+			for _, d := range devices {
+				if d.NodeID == pinnedID || d.ID == pinnedID {
+					matches = append(matches, d)
+				}
+			}
+			if len(matches) == 0 {
+				fmt.Fprintf(stderr, "tags: warning: host %q pinned to nodeId %q not found in tailnet, skipping\n", host, pinnedID)
+				continue
+			}
+			if len(matches) > 1 {
+				fmt.Fprintf(stderr, "tags: warning: multiple tailnet devices match pinned nodeId %q for host %q (%d found), skipping\n", pinnedID, host, len(matches))
+				continue
+			}
+			dev = matches[0]
+		} else {
+			matches := byHost[strings.ToLower(host)]
+			if len(matches) == 0 {
+				fmt.Fprintf(stderr, "tags: warning: host %q not found in tailnet, skipping\n", host)
+				continue
+			}
+			if len(matches) > 1 {
+				fmt.Fprintf(stderr, "tags: warning: multiple tailnet devices match hostname %q (%d found), skipping\n", host, len(matches))
+				continue
+			}
+			dev = matches[0]
+
+			if dev.Name != "" {
+				nameLabel := strings.ToLower(strings.Split(dev.Name, ".")[0])
+				if nameLabel != strings.ToLower(host) {
+					fmt.Fprintf(stderr, "tags: warning: security: device hostname %q has MagicDNS name %q not matching host %q, skipping (pin nodeId to bind explicitly)\n", dev.Hostname, dev.Name, host)
+					continue
+				}
+			}
+
+			curTags := NormalizeTags(dev.Tags)
+			if len(curTags) == 0 {
+				fmt.Fprintf(stderr, "tags: warning: security: refusing to tag untagged device %q (enroll via a pre-tagged auth key or pin nodeId explicitly)\n", host)
+				continue
+			}
+			if !sharesAnyTag(curTags, wantTags) {
+				fmt.Fprintf(stderr, "tags: warning: security: refusing cross-tier tag escalation for device %q: existing tags %v share no tag with desired tags %v (pin nodeId to bind explicitly)\n", host, curTags, wantTags)
+				continue
+			}
 		}
 
-		dev := matches[0]
 		curTags := NormalizeTags(dev.Tags)
 		if slices.Equal(curTags, wantTags) {
 			fmt.Fprintf(stdout, "tags: %s already up to date (%v)\n", host, wantTags)

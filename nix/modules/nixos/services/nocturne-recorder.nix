@@ -24,7 +24,13 @@
         Wants = [ "network-online.target" ];
       };
       Service = {
-        ExecStartPre = "${pkgs.coreutils}/bin/chmod -R g+rX /var/lib/nocturne-recorder/";
+        ExecStartPre = toString (
+          pkgs.writeShellScript "nocturne-recorder-perms" ''
+            ${pkgs.coreutils}/bin/chgrp -R nocturne /var/lib/nocturne-recorder/
+            ${pkgs.coreutils}/bin/chmod -R g+rX /var/lib/nocturne-recorder/
+            ${pkgs.coreutils}/bin/chmod g+s /var/lib/nocturne-recorder/
+          ''
+        );
         ExecStart = "${lib.getExe pkgs.python3} ${inputs.nocturne}/scripts/record_raw.py --url ws://eight-pod:3000/ws/raw --out /var/lib/nocturne-recorder";
         Restart = "always";
         RestartSec = "5s";

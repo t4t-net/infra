@@ -119,7 +119,7 @@ in
 
     seedFromDir = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
-      default = "/var/lib/acme/${fqdn}";
+      default = null;
       description = "Optional legacy directory to seed an existing valid cert/key from on first run.";
     };
 
@@ -155,8 +155,17 @@ in
 
     metricsListenAddr = lib.mkOption {
       type = lib.types.str;
-      default = ":9402";
-      description = "Listen address for certd's Prometheus /metrics and /healthz HTTP endpoint (Tailscale-only; not opened in public firewall).";
+      # userspace-tailscale hosts (e.g. ghostholding) have no tailscale0 interface, and vmagent
+      # scrapes them through tailscaled's userspace proxy hitting loopback :9402.
+      default =
+        if
+          config.services.tailscale.enable
+          && config.services.tailscale.interfaceName != "userspace-networking"
+        then
+          "${config.services.tailscale.interfaceName}:9402"
+        else
+          ":9402";
+      description = "Listen address for certd's Prometheus /metrics and /healthz HTTP endpoint (Tailscale-only; not opened in public firewall). May be an interface name prefix like tailscale0:9402.";
     };
 
     certDir = lib.mkOption {

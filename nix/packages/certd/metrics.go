@@ -15,18 +15,18 @@ import (
 // MetricsSnapshot holds only scalar timestamps and counters so the HTTP metrics
 // store never retains private key or certificate object references.
 type MetricsSnapshot struct {
-	LastReconcile time.Time
-	Success       bool
-	HasX509       bool
-	X509NotBefore time.Time
-	X509NotAfter  time.Time
-	HasSSH        bool
-	SSHValidAfter time.Time
+	LastReconcile  time.Time
+	Success        bool
+	HasX509        bool
+	X509NotBefore  time.Time
+	X509NotAfter   time.Time
+	HasSSH         bool
+	SSHValidAfter  time.Time
 	SSHValidBefore time.Time
-	X509Errors    uint64
-	SSHErrors     uint64
-	X509Renewals  uint64
-	SSHRenewals   uint64
+	X509Errors     uint64
+	SSHErrors      uint64
+	X509Renewals   uint64
+	SSHRenewals    uint64
 }
 
 type MetricsStore struct {
@@ -70,8 +70,80 @@ type MetricsServer struct {
 	errCh chan error
 }
 
+// Retry window for resolving an interface-prefixed listen address (e.g. tailscale0:9402)
+// while the interface is still coming up during boot.
+var (
+	metricsInterfaceRetryTimeout  = 30 * time.Second
+	metricsInterfaceRetryInterval = 250 * time.Millisecond
+)
+
+func interfaceAddr(name string) (net.IP, error) {
+	iface, err := net.InterfaceByName(name)
+	if err != nil {
+		return nil, err
+	}
+	addrs, err := iface.Addrs()
+	if err != nil {
+		return nil, err
+	}
+	var v6 net.IP
+	for _, a := range addrs {
+		var ip net.IP
+		switch v := a.(type) {
+		case *net.IPNet:
+			ip = v.IP
+		case *net.IPAddr:
+			ip = v.IP
+		}
+		if ip == nil || ip.IsUnspecified() || ip.IsLinkLocalUnicast() {
+			continue
+		}
+		if v4 := ip.To4(); v4 != nil {
+			return v4, nil
+		}
+		if v6 == nil {
+			v6 = ip
+		}
+	}
+	if v6 != nil {
+		return v6, nil
+	}
+	return nil, fmt.Errorf("interface %q has no usable IP address", name)
+}
+
+// resolveListenAddr supports interface-name prefixes like "tailscale0:9402" by resolving
+// the interface's IPv4 (or IPv6) address and binding specifically to it. Plain ":9402" and
+// IP-literal addresses are returned unchanged. If the interface doesn't appear before the
+// retry timeout, falls back to a wildcard bind on the same port with a clear warning.
+func resolveListenAddr(addr string, logger *slog.Logger) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || host == "" || net.ParseIP(host) != nil || host == "localhost" || strings.Contains(host, ".") {
+		return addr
+	}
+
+	deadline := time.Now().Add(metricsInterfaceRetryTimeout)
+	var lastErr error
+	for {
+		ip, err := interfaceAddr(host)
+		if err == nil {
+			return net.JoinHostPort(ip.String(), port)
+		}
+		lastErr = err
+		if !time.Now().Before(deadline) {
+			break
+		}
+		time.Sleep(metricsInterfaceRetryInterval)
+	}
+
+	fallback := ":" + port
+	logger.Warn("metrics interface has no usable address; falling back to wildcard bind",
+		"interface", host, "addr", addr, "fallback", fallback, "err", lastErr)
+	return fallback
+}
+
 func StartMetricsServer(addr string, store *MetricsStore, logger *slog.Logger) (*MetricsServer, error) {
-	ln, err := net.Listen("tcp", addr)
+	listenAddr := resolveListenAddr(addr, logger)
+	ln, err := net.Listen("tcp", listenAddr)
 	if err != nil {
 		return nil, fmt.Errorf("listen metrics %q: %w", addr, err)
 	}
@@ -85,7 +157,7 @@ func StartMetricsServer(addr string, store *MetricsStore, logger *slog.Logger) (
 	errCh := make(chan error, 1)
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("metrics HTTP server failed", "addr", addr, "err", err)
+			logger.Error("metrics HTTP server failed", "addr", listenAddr, "err", err)
 			errCh <- err
 		}
 	}()

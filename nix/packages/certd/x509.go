@@ -439,11 +439,121 @@ func (m *X509Manager) writePair(chain []*x509.Certificate, key crypto.Signer) (b
 		fullPEM = append(fullPEM, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})...)
 	}
 
-	return atomicWriteFileSet([]fileSpec{
-		{path: m.KeyPath(), data: keyPEM, mode: 0o640, gid: m.gid},
-		{path: m.CertPath(), data: leafPEM, mode: 0o644, gid: m.gid},
-		{path: m.FullchainPath(), data: fullPEM, mode: 0o644, gid: m.gid},
-	})
+	if err := ensureDir(m.stateDir, 0o750, m.gid); err != nil {
+		return false, err
+	}
+
+	genName, genDir, err := createGenerationDir(m.stateDir, m.gid)
+	if err != nil {
+		return false, err
+	}
+	cleanupGen := true
+	defer func() {
+		if cleanupGen {
+			_ = os.RemoveAll(genDir)
+		}
+	}()
+
+	if _, err := atomicWriteFileSet([]fileSpec{
+		{path: filepath.Join(genDir, "key.pem"), data: keyPEM, mode: 0o640, gid: m.gid},
+		{path: filepath.Join(genDir, "cert.pem"), data: leafPEM, mode: 0o644, gid: m.gid},
+		{path: filepath.Join(genDir, "fullchain.pem"), data: fullPEM, mode: 0o644, gid: m.gid},
+	}); err != nil {
+		return false, err
+	}
+
+	// Atomically point the "current" symlink at the freshly written generation.
+	currentPath := filepath.Join(m.stateDir, "current")
+	currentTmp := filepath.Join(m.stateDir, fmt.Sprintf(".current.tmp-%d", time.Now().UnixNano()))
+	if err := os.Symlink(genName, currentTmp); err != nil {
+		return false, fmt.Errorf("create temp current symlink: %w", err)
+	}
+	if err := os.Rename(currentTmp, currentPath); err != nil {
+		_ = os.Remove(currentTmp)
+		return false, fmt.Errorf("swap current symlink: %w", err)
+	}
+	cleanupGen = false
+	syncDir(m.stateDir)
+
+	// Ensure the stable top-level paths resolve through current/ so subsequent swaps update
+	// key.pem, cert.pem, and fullchain.pem as one matched pair.
+	partialRename := false
+	for _, name := range []string{"key.pem", "cert.pem", "fullchain.pem"} {
+		linkPath := filepath.Join(m.stateDir, name)
+		target := filepath.Join("current", name)
+		if cur, err := os.Readlink(linkPath); err == nil && cur == target {
+			continue
+		}
+		tmpLink := filepath.Join(m.stateDir, fmt.Sprintf(".%s.tmp-%d", name, time.Now().UnixNano()))
+		if err := os.Symlink(target, tmpLink); err != nil {
+			m.cleanupOldGenerations(genName)
+			return partialRename, fmt.Errorf("create temp %s symlink: %w", name, err)
+		}
+		if err := os.Rename(tmpLink, linkPath); err != nil {
+			_ = os.Remove(tmpLink)
+			m.cleanupOldGenerations(genName)
+			return partialRename, fmt.Errorf("replace %s symlink: %w", name, err)
+		}
+		partialRename = true
+	}
+	syncDir(m.stateDir)
+
+	m.cleanupOldGenerations(genName)
+	return false, nil
+}
+
+func createGenerationDir(stateDir string, gid int) (string, string, error) {
+	base := time.Now().UnixNano()
+	for i := 0; i < 100; i++ {
+		name := fmt.Sprintf("gen-%d", base+int64(i))
+		path := filepath.Join(stateDir, name)
+		if err := os.Mkdir(path, 0o750); err != nil {
+			if errors.Is(err, os.ErrExist) {
+				continue
+			}
+			return "", "", fmt.Errorf("mkdir generation %q: %w", path, err)
+		}
+		if gid >= 0 {
+			if err := os.Chown(path, -1, gid); err != nil {
+				_ = os.Remove(path)
+				return "", "", fmt.Errorf("chown generation %q to gid %d: %w", path, gid, err)
+			}
+		}
+		if err := os.Chmod(path, 0o750); err != nil {
+			_ = os.Remove(path)
+			return "", "", fmt.Errorf("chmod generation %q: %w", path, err)
+		}
+		return name, path, nil
+	}
+	return "", "", errors.New("failed to allocate unique generation directory")
+}
+
+// cleanupOldGenerations removes stale generation directories, keeping the active one and the
+// most recent previous generation for rollback/debugging.
+func (m *X509Manager) cleanupOldGenerations(active string) {
+	entries, err := os.ReadDir(m.stateDir)
+	if err != nil {
+		return
+	}
+	var gens []string
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), "gen-") {
+			gens = append(gens, e.Name())
+		}
+	}
+	slices.Sort(gens)
+	keptPrevious := false
+	for i := len(gens) - 1; i >= 0; i-- {
+		name := gens[i]
+		if name == active {
+			continue
+		}
+		if !keptPrevious {
+			keptPrevious = true
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(m.stateDir, name))
+	}
 }
 
 type http01Server struct {

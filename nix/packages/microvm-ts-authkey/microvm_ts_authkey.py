@@ -193,18 +193,37 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-file", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--oauth-env", type=Path, required=True)
-    parser.add_argument("--tags", required=True, help="Comma-separated Tailscale tags (e.g. tag:infra)")
+    parser.add_argument("--oauth-env", type=Path)
+    parser.add_argument("--tags", help="Comma-separated Tailscale tags (e.g. tag:infra)")
     parser.add_argument("--description", default="microvm-auto-enroll")
     parser.add_argument("--tailnet", default="-")
     parser.add_argument("--expiry-seconds", type=int, default=300)
     parser.add_argument("--api-base", default=DEFAULT_API_BASE)
     parser.add_argument("--cleanup", action="store_true", help="Remove the output authkey file and exit")
+    parser.add_argument(
+        "--cleanup-if-enrolled",
+        action="store_true",
+        help="Remove the output authkey file only if the state file is already enrolled, and exit without minting",
+    )
     args = parser.parse_args(argv)
 
     if args.cleanup:
         remove_if_exists(args.output)
         return 0
+
+    if args.cleanup_if_enrolled:
+        if is_tailscale_enrolled(args.state_file):
+            remove_if_exists(args.output)
+            print(
+                f"microvm-ts-authkey: {args.state_file} is enrolled; removed stale authkey",
+                file=sys.stderr,
+            )
+        return 0
+
+    if args.oauth_env is None:
+        parser.error("--oauth-env is required unless cleaning up")
+    if args.tags is None:
+        parser.error("--tags is required unless cleaning up")
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(args.output.parent, 0o700)

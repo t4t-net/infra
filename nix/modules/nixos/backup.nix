@@ -60,44 +60,21 @@ let
         restic
     '';
 
-  # Runs as root via systemd's `+` ExecStartPost prefix so it can publish to node_exporter's
-  # root-owned textfile dir, while dropping to restic:restic for `restic` subprocess calls so
-  # the cache dir stays owned by restic. Multi-repo hosts merge all per-repo JSON files into
-  # one combined restic.prom under flock so node_exporter never sees duplicate MetricFamilies.
-  mkResticMetrics =
-    name:
-    let
-      sshProg = mkResticSsh name;
-      resticUser = config.users.users."restic".name;
-      resticGroup = config.users.users."restic".group;
-    in
-    pkgs.writers.writePython3 "restic-metrics-${lib.strings.sanitizeDerivationName name}" {
+  # Shared renderer that merges all per-repo restic JSON records into one combined
+  # restic.prom under flock, so node_exporter never sees duplicate MetricFamilies.
+  # Also invoked at boot by restic-metrics-restore.service to rebuild restic.prom
+  # from persisted JSON before node_exporter starts.
+  resticMetricsRender =
+    pkgs.writers.writePython3 "restic-metrics-render" {
       flakeIgnore = [ "E501" ];
     } ''
-      import datetime
       import fcntl
       import json
       import os
       import pathlib
-      import subprocess
-      import time
 
-      REPO = ${builtins.toJSON name}
-      RESTIC = ${builtins.toJSON "${pkgs.restic}/bin/restic"}
-      SSH_PROG = ${builtins.toJSON "${sshProg}"}
-      USER = ${builtins.toJSON resticUser}
-      GROUP = ${builtins.toJSON resticGroup}
       METRICS_DIR = pathlib.Path(${builtins.toJSON metricsDir})
       TEXTFILE_DIR = pathlib.Path(${builtins.toJSON textfileDir})
-
-
-      def run_restic(*args):
-          out = subprocess.check_output(
-              [RESTIC, "-o", f"rclone.program={SSH_PROG}", *args],
-              user=USER,
-              group=GROUP,
-          )
-          return json.loads(out) if out.strip() else None
 
 
       def prom_escape(val):
@@ -105,41 +82,11 @@ let
 
 
       def main():
-          snaps = run_restic("snapshots", "--json") or []
-          stats = run_restic("stats", "--mode", "raw-data", "--json") or {}
-
-          last_ts = int(time.time())
-          last_bytes = None
-          last_files = None
-          if snaps:
-              latest = max(snaps, key=lambda s: s.get("time", ""))
-              if latest.get("time"):
-                  last_ts = int(datetime.datetime.fromisoformat(latest["time"]).timestamp())
-              summary = latest.get("summary") or {}
-              if "total_bytes_processed" in summary:
-                  last_bytes = int(summary["total_bytes_processed"])
-              if "total_files_processed" in summary:
-                  last_files = int(summary["total_files_processed"])
-
-          record = {
-              "repo": REPO,
-              "last_success_ts": last_ts,
-              "snapshot_count": len(snaps),
-              "total_size_bytes": int(stats.get("total_size", 0)),
-              "total_blob_count": int(stats.get("total_blob_count", 0)),
-              "last_snapshot_bytes": last_bytes,
-              "last_snapshot_files": last_files,
-          }
-
           METRICS_DIR.mkdir(parents=True, exist_ok=True)
           TEXTFILE_DIR.mkdir(parents=True, exist_ok=True)
 
           with open(METRICS_DIR / ".lock", "w") as lock:
               fcntl.flock(lock, fcntl.LOCK_EX)
-
-              rec_tmp = METRICS_DIR / f"{REPO}.json.tmp.{os.getpid()}"
-              rec_tmp.write_text(json.dumps(record))
-              os.replace(rec_tmp, METRICS_DIR / f"{REPO}.json")
 
               records = []
               for p in sorted(METRICS_DIR.glob("*.json")):
@@ -199,6 +146,86 @@ let
               prom_tmp.write_text("\n".join(lines) + "\n")
               os.chmod(prom_tmp, 0o644)
               os.replace(prom_tmp, TEXTFILE_DIR / "restic.prom")
+
+
+      if __name__ == "__main__":
+          main()
+    '';
+
+  # Runs as root via systemd's `+` ExecStartPost prefix so it can publish to node_exporter's
+  # root-owned textfile dir, while dropping to restic:restic for `restic` subprocess calls so
+  # the cache dir stays owned by restic.
+  mkResticMetrics =
+    name:
+    let
+      sshProg = mkResticSsh name;
+      resticUser = config.users.users."restic".name;
+      resticGroup = config.users.users."restic".group;
+    in
+    pkgs.writers.writePython3 "restic-metrics-${lib.strings.sanitizeDerivationName name}" {
+      flakeIgnore = [ "E501" ];
+    } ''
+      import datetime
+      import json
+      import os
+      import pathlib
+      import subprocess
+      import time
+
+      REPO = ${builtins.toJSON name}
+      RESTIC = ${builtins.toJSON "${pkgs.restic}/bin/restic"}
+      SSH_PROG = ${builtins.toJSON "${sshProg}"}
+      RENDER = ${builtins.toJSON "${resticMetricsRender}"}
+      USER = ${builtins.toJSON resticUser}
+      GROUP = ${builtins.toJSON resticGroup}
+      METRICS_DIR = pathlib.Path(${builtins.toJSON metricsDir})
+      TEXTFILE_DIR = pathlib.Path(${builtins.toJSON textfileDir})
+
+
+      def run_restic(*args):
+          out = subprocess.check_output(
+              [RESTIC, "-o", f"rclone.program={SSH_PROG}", *args],
+              user=USER,
+              group=GROUP,
+          )
+          return json.loads(out) if out.strip() else None
+
+
+      def main():
+          snaps = run_restic("snapshots", "--json") or []
+          stats = run_restic("stats", "--mode", "raw-data", "--json") or {}
+
+          last_ts = int(time.time())
+          last_bytes = None
+          last_files = None
+          if snaps:
+              latest = max(snaps, key=lambda s: s.get("time", ""))
+              if latest.get("time"):
+                  last_ts = int(datetime.datetime.fromisoformat(latest["time"]).timestamp())
+              summary = latest.get("summary") or {}
+              if "total_bytes_processed" in summary:
+                  last_bytes = int(summary["total_bytes_processed"])
+              if "total_files_processed" in summary:
+                  last_files = int(summary["total_files_processed"])
+
+          record = {
+              "repo": REPO,
+              "last_success_ts": last_ts,
+              "snapshot_count": len(snaps),
+              "total_size_bytes": int(stats.get("total_size", 0)),
+              "total_blob_count": int(stats.get("total_blob_count", 0)),
+              "last_snapshot_bytes": last_bytes,
+              "last_snapshot_files": last_files,
+          }
+
+          METRICS_DIR.mkdir(parents=True, exist_ok=True)
+          TEXTFILE_DIR.mkdir(parents=True, exist_ok=True)
+
+          rec_tmp = METRICS_DIR / f"{REPO}.json.tmp.{os.getpid()}"
+          rec_tmp.write_text(json.dumps(record))
+          os.replace(rec_tmp, METRICS_DIR / f"{REPO}.json")
+
+          subprocess.run([RENDER], check=True)
 
 
       if __name__ == "__main__":
@@ -347,6 +374,29 @@ in
         systemd.tmpfiles.rules = [
           "d ${metricsDir} 0755 root root -"
         ];
+
+        rv32ima.machine.impermanence.extraPersistDirectories =
+          lib.optionals config.rv32ima.machine.impermanence.enable [
+            {
+              path = /var/lib/restic-metrics;
+              mode = "0755";
+              owner = "root";
+              group = "root";
+            }
+          ];
+
+        systemd-nix.units."restic-metrics-restore.service" = {
+          Unit = {
+            Description = "Restore restic backup metrics from persisted JSON after boot";
+            ConditionDirectoryNotEmpty = metricsDir;
+            Before = [ "prometheus-node-exporter.service" ];
+          };
+          Service = {
+            Type = "oneshot";
+            ExecStart = "${resticMetricsRender}";
+          };
+          Install.WantedBy = [ "multi-user.target" ];
+        };
 
         systemd-nix.dropIns = lib.mapAttrs' (
           name: _:

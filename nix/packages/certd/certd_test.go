@@ -8,7 +8,6 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -48,7 +47,7 @@ type testPKI struct {
 func newTestPKI(t *testing.T, now time.Time) *testPKI {
 	t.Helper()
 
-	rootKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	rootKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +69,7 @@ func newTestPKI(t *testing.T, now time.Time) *testPKI {
 		t.Fatal(err)
 	}
 
-	interKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	interKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +117,7 @@ func newTestPKI(t *testing.T, now time.Time) *testPKI {
 
 func (p *testPKI) issueLeaf(t *testing.T, cn string, sans []string, notBefore, notAfter time.Time) ([]*x509.Certificate, *ecdsa.PrivateKey) {
 	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,20 +189,21 @@ func quietLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
-func TestSignCompactJWS_ES256AndEdDSA(t *testing.T) {
-	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+func TestSignCompactJWS_StrongAlgsOnly(t *testing.T) {
+	// ES384
+	ec384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tok, err := signCompactJWS(ecKey, map[string]any{"x5c": []string{"Zm9v"}}, map[string]any{"sub": "host.t4t.net"})
+	tok384, err := signCompactJWS(ec384, map[string]any{"x5c": []string{"Zm9v"}}, map[string]any{"sub": "p384"})
 	if err != nil {
-		t.Fatalf("ES256 signCompactJWS: %v", err)
+		t.Fatalf("ES384 signCompactJWS: %v", err)
 	}
-	parts := strings.Split(tok, ".")
-	if len(parts) != 3 {
-		t.Fatalf("want 3 JWS parts, got %d", len(parts))
+	p384 := strings.Split(tok384, ".")
+	if len(p384) != 3 {
+		t.Fatalf("want 3 JWS parts, got %d", len(p384))
 	}
-	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	headerBytes, err := base64.RawURLEncoding.DecodeString(p384[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,21 +211,49 @@ func TestSignCompactJWS_ES256AndEdDSA(t *testing.T) {
 	if err := json.Unmarshal(headerBytes, &hdr); err != nil {
 		t.Fatal(err)
 	}
-	if hdr["alg"] != "ES256" {
-		t.Fatalf("want alg=ES256, got %v", hdr["alg"])
+	if hdr["alg"] != "ES384" {
+		t.Fatalf("want alg=ES384, got %v", hdr["alg"])
 	}
-	sigBytes, err := base64.RawURLEncoding.DecodeString(parts[2])
+	sig384, err := base64.RawURLEncoding.DecodeString(p384[2])
+	if err != nil || len(sig384) != 96 {
+		t.Fatalf("ES384 sig len=%d err=%v", len(sig384), err)
+	}
+	sum384 := sha512.Sum384([]byte(p384[0] + "." + p384[1]))
+	if !ecdsa.Verify(&ec384.PublicKey, sum384[:], new(big.Int).SetBytes(sig384[:48]), new(big.Int).SetBytes(sig384[48:])) {
+		t.Fatal("ES384 verification failed")
+	}
+
+	// ES512
+	ec521, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sigBytes) != 64 {
-		t.Fatalf("want 64-byte ES256 signature, got %d", len(sigBytes))
+	tok521, err := signCompactJWS(ec521, nil, map[string]any{"sub": "p521"})
+	if err != nil {
+		t.Fatalf("ES512 signCompactJWS: %v", err)
 	}
-	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
-	r := new(big.Int).SetBytes(sigBytes[:32])
-	s := new(big.Int).SetBytes(sigBytes[32:])
-	if !ecdsa.Verify(&ecKey.PublicKey, sum[:], r, s) {
-		t.Fatal("ES256 signature verification failed")
+	p521 := strings.Split(tok521, ".")
+	if len(p521) != 3 {
+		t.Fatalf("want 3 JWS parts, got %d", len(p521))
+	}
+	headerBytes521, err := base64.RawURLEncoding.DecodeString(p521[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hdr521 map[string]any
+	if err := json.Unmarshal(headerBytes521, &hdr521); err != nil {
+		t.Fatal(err)
+	}
+	if hdr521["alg"] != "ES512" {
+		t.Fatalf("want alg=ES512, got %v", hdr521["alg"])
+	}
+	sig521, err := base64.RawURLEncoding.DecodeString(p521[2])
+	if err != nil || len(sig521) != 132 {
+		t.Fatalf("ES512 sig len=%d err=%v", len(sig521), err)
+	}
+	sum512 := sha512.Sum512([]byte(p521[0] + "." + p521[1]))
+	if !ecdsa.Verify(&ec521.PublicKey, sum512[:], new(big.Int).SetBytes(sig521[:66]), new(big.Int).SetBytes(sig521[66:])) {
+		t.Fatal("ES512 verification failed")
 	}
 
 	edPub, edPriv, err := ed25519.GenerateKey(rand.Reader)
@@ -259,43 +287,117 @@ func TestSignCompactJWS_ES256AndEdDSA(t *testing.T) {
 		t.Fatal("*ed25519.PrivateKey signature verification failed")
 	}
 
-	// ES384
-	ec384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	// ES256 (P-256) must be rejected.
+	p256, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tok384, err := signCompactJWS(ec384, nil, map[string]any{"sub": "p384"})
-	if err != nil {
-		t.Fatalf("ES384 signCompactJWS: %v", err)
-	}
-	p384 := strings.Split(tok384, ".")
-	sig384, err := base64.RawURLEncoding.DecodeString(p384[2])
-	if err != nil || len(sig384) != 96 {
-		t.Fatalf("ES384 sig len=%d err=%v", len(sig384), err)
-	}
-	sum384 := sha512.Sum384([]byte(p384[0] + "." + p384[1]))
-	if !ecdsa.Verify(&ec384.PublicKey, sum384[:], new(big.Int).SetBytes(sig384[:48]), new(big.Int).SetBytes(sig384[48:])) {
-		t.Fatal("ES384 verification failed")
+	if _, err := signCompactJWS(p256, nil, map[string]any{"sub": "p256"}); err == nil {
+		t.Fatal("expected ES256/P-256 JWS signing to be rejected")
 	}
 
-	// RS256
+	// RS256 (RSA) must be rejected.
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tokRSA, err := signCompactJWS(rsaKey, nil, map[string]any{"sub": "rsa"})
+	if _, err := signCompactJWS(rsaKey, nil, map[string]any{"sub": "rsa"}); err == nil {
+		t.Fatal("expected RS256/RSA JWS signing to be rejected")
+	}
+}
+
+func TestX509Manager_AtomicPairGenerations(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	pki := newTestPKI(t, now)
+	stateDir := t.TempDir()
+	domains := []string{"box.sea.t4t.net", "box.tail09d5b.ts.net"}
+	cfg := &X509Config{Domains: domains, RenewBeforeFrac: 1.0 / 3.0}
+	mgr := NewX509Manager(cfg, stateDir, -1, pki.rootPool, nil, func() time.Time { return now }, quietLogger())
+
+	countGens := func() int {
+		entries, err := os.ReadDir(stateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, e := range entries {
+			if e.IsDir() && strings.HasPrefix(e.Name(), "gen-") {
+				n++
+			}
+		}
+		return n
+	}
+	checkLinks := func() {
+		cur, err := os.Readlink(filepath.Join(stateDir, "current"))
+		if err != nil {
+			t.Fatalf("readlink current: %v", err)
+		}
+		if !strings.HasPrefix(cur, "gen-") {
+			t.Fatalf("current should point to gen-*, got %q", cur)
+		}
+		for _, name := range []string{"key.pem", "cert.pem", "fullchain.pem"} {
+			if got, err := os.Readlink(filepath.Join(stateDir, name)); err != nil || got != "current/"+name {
+				t.Fatalf("%s symlink: got %q err=%v, want current/%s", name, got, err, name)
+			}
+		}
+		keyInfo, err := os.Stat(mgr.KeyPath())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if keyInfo.Mode().Perm() != 0o640 {
+			t.Fatalf("key.pem mode=%o, want 0640", keyInfo.Mode().Perm())
+		}
+		genInfo, err := os.Stat(filepath.Join(stateDir, cur))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if genInfo.Mode().Perm() != 0o750 {
+			t.Fatalf("gen dir mode=%o, want 0750", genInfo.Mode().Perm())
+		}
+	}
+
+	for i := 0; i < 3; i++ {
+		chain, key := pki.issueLeaf(t, domains[0], domains, now.Add(-time.Minute), now.Add(90*24*time.Hour))
+		if _, err := mgr.writePair(chain, key); err != nil {
+			t.Fatalf("writePair #%d: %v", i, err)
+		}
+		checkLinks()
+		if st, needsRenew, reason := mgr.CheckDisk(); needsRenew || st == nil {
+			t.Fatalf("writePair #%d: CheckDisk needsRenew=%v reason=%q", i, needsRenew, reason)
+		}
+		// Keep active + previous generation only.
+		if got := countGens(); got > 2 {
+			t.Fatalf("after writePair #%d expected <=2 gen dirs, got %d", i, got)
+		}
+	}
+	if got := countGens(); got != 2 {
+		t.Fatalf("after 3 writePairs expected 2 gen dirs (active + previous), got %d", got)
+	}
+}
+
+func TestStartMetricsServer_InterfaceAddr(t *testing.T) {
+	srv, err := StartMetricsServer("lo:0", &MetricsStore{}, quietLogger())
 	if err != nil {
-		t.Fatalf("RS256 signCompactJWS: %v", err)
+		t.Fatalf("StartMetricsServer(lo:0): %v", err)
 	}
-	pRSA := strings.Split(tokRSA, ".")
-	sigRSA, err := base64.RawURLEncoding.DecodeString(pRSA[2])
+	defer srv.Close()
+	if !strings.HasPrefix(srv.Addr(), "127.0.0.1:") {
+		t.Fatalf("lo:0 should resolve to loopback IPv4, got %s", srv.Addr())
+	}
+
+	oldTimeout, oldInterval := metricsInterfaceRetryTimeout, metricsInterfaceRetryInterval
+	metricsInterfaceRetryTimeout = time.Millisecond
+	metricsInterfaceRetryInterval = time.Millisecond
+	defer func() {
+		metricsInterfaceRetryTimeout = oldTimeout
+		metricsInterfaceRetryInterval = oldInterval
+	}()
+
+	fallbackSrv, err := StartMetricsServer("definitely-not-an-iface99:0", &MetricsStore{}, quietLogger())
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("fallback StartMetricsServer: %v", err)
 	}
-	sumRSA := sha256.Sum256([]byte(pRSA[0] + "." + pRSA[1]))
-	if err := rsa.VerifyPKCS1v15(&rsaKey.PublicKey, crypto.SHA256, sumRSA[:], sigRSA); err != nil {
-		t.Fatalf("RS256 verification failed: %v", err)
-	}
+	fallbackSrv.Close()
 }
 
 func TestX509Manager_LifecycleAndSANDrift(t *testing.T) {

@@ -181,12 +181,10 @@
         music = {
           path = "/media/music";
           browseable = "yes";
-          "read only" = "no";
+          "read only" = "yes";
           "guest ok" = "yes";
           "force user" = "lidarr";
           "force group" = "lidarr";
-          "create mask" = "0664";
-          "directory mask" = "0775";
         };
       };
     };

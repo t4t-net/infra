@@ -34,6 +34,8 @@ in
   options.rv32ima.services.nocturneBrain.enable = lib.mkEnableOption "Nocturne Bayesian thermal preference brain";
 
   config = lib.mkIf config.rv32ima.services.nocturneBrain.enable {
+    users.groups.nocturne = { };
+
     rv32ima.secrets.templates."nocturne-brain/env" = {
       contents = ''
         {{- with secret "kv/data/${config.networking.fqdn}/nocturne-brain" -}}
@@ -61,6 +63,7 @@ in
         Restart = "always";
         RestartSec = "5s";
         DynamicUser = true;
+        SupplementaryGroups = [ "nocturne" ];
         StateDirectory = "nocturne-brain";
         StateDirectoryMode = "0700";
         BindReadOnlyPaths = [

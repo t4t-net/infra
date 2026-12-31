@@ -10,6 +10,18 @@ resource "aws_rolesanywhere_trust_anchor" "t4t_net" {
   }
 }
 
+resource "aws_rolesanywhere_trust_anchor" "t4t_net_pqc" {
+  name    = "${var.prefix}-t4t-net-root-ca-mldsa87"
+  enabled = true
+
+  source {
+    source_type = "CERTIFICATE_BUNDLE"
+    source_data {
+      x509_certificate_data = var.root_ca_pqc_pem
+    }
+  }
+}
+
 data "aws_iam_policy_document" "rolesanywhere_assume" {
   statement {
     effect = "Allow"
@@ -27,7 +39,10 @@ data "aws_iam_policy_document" "rolesanywhere_assume" {
     condition {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values   = [aws_rolesanywhere_trust_anchor.t4t_net.arn]
+      values = [
+        aws_rolesanywhere_trust_anchor.t4t_net.arn,
+        aws_rolesanywhere_trust_anchor.t4t_net_pqc.arn,
+      ]
     }
 
     condition {
@@ -75,6 +90,10 @@ resource "aws_rolesanywhere_profile" "this" {
 
 output "rolesanywhere_trust_anchor_arn" {
   value = aws_rolesanywhere_trust_anchor.t4t_net.arn
+}
+
+output "rolesanywhere_trust_anchor_pqc_arn" {
+  value = aws_rolesanywhere_trust_anchor.t4t_net_pqc.arn
 }
 
 output "rolesanywhere_profile_arn" {

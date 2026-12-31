@@ -7,8 +7,9 @@ terraform {
 }
 
 inputs = {
-  openbao_address   = "https://secrets.t4t.net"
-  root_ca_cert_path = "${get_repo_root()}/certificates/root-ca.crt"
+  openbao_address       = "https://secrets.t4t.net"
+  root_ca_cert_path     = "${get_repo_root()}/certificates/root-ca.crt"
+  root_ca_pqc_cert_path = "${get_repo_root()}/certificates/root-ca-pqc.crt"
 
   tsidp_discovery_url = "https://tsidp.tail09d5b.ts.net"
   admin_emails        = ["me@ellie.fm"]

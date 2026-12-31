@@ -20,7 +20,7 @@ let
       id = 100;
       ipv4 = "23.190.72.1/24";
       ipv6 = "2620:C2:2000::1/64";
-      dhcp4Range = "23.190.72.2,23.190.72.126,255.255.255.0,24h";
+      dhcp4Range = "23.190.72.2,23.190.72.253,255.255.255.0,24h";
       dhcp6Range = "2620:c2:2000::10,2620:c2:2000::250,64,24h";
       pxe = true;
       routes = [
@@ -40,14 +40,6 @@ let
         }
       ];
     };
-    microvm = {
-      id = 200;
-      ipv4 = "23.190.72.129/26";
-      ipv6 = "2620:c2:2000:200::1/64";
-      dhcp4Range = "23.190.72.130,23.190.72.190,255.255.255.192,24h";
-      dhcp6Range = "2620:c2:2000:200::10,2620:c2:2000:200::250,64,24h";
-      pxe = false;
-    };
   };
 
   peers = {
@@ -63,7 +55,6 @@ let
         ipv4 = "23.190.72.45";
         ipv6 = "2620:C2:2000::10";
       };
-      taggedVlans = [ "microvm" ];
     };
     pawpatch = {
       ifname = "lag-paw";
@@ -314,16 +305,6 @@ assert lib.assertMsg (
         67
         68
         69
-        547
-      ];
-      allowedTCPPorts = [ 53 ];
-    };
-
-    networking.firewall.interfaces.vlan200 = {
-      allowedUDPPorts = [
-        53
-        67
-        68
         547
       ];
       allowedTCPPorts = [ 53 ];

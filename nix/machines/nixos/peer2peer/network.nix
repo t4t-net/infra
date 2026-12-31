@@ -7,16 +7,6 @@
 }:
 let
   peerVms = self.lib.vars.microvms.vmsForHost "peer2peer";
-  # ghostholding sends pub (VLAN 100) untagged on lag-p2p, so on the wire those frames carry no tag.
-  # Use VLAN 1 locally on br0/bond0 for untagged host traffic: in Intel ice_eswitch_br_set_pvid(),
-  # vid == 1 is a no-op (`if (port->pvid == vlan->vid || vlan->vid == 1) return 0;`), whereas any
-  # non-1 PVID on bond0/br0 fails on uplink (-EOPNOTSUPP) and leaks port->pvid=100 onto VF
-  # representors (causing -EEXIST when programming VLAN 200 on eno1r*).
-  pubVlanId = self.lib.vars.microvms.vlanIds.pub;
-  hostNativeVlan = 1;
-  vmTrunkVlans = lib.unique (
-    lib.filter (id: id != pubVlanId) (map (v: v.vlanId) (builtins.attrValues peerVms))
-  );
 in
 {
   networking.useDHCP = lib.mkDefault false;
@@ -55,22 +45,13 @@ in
     MIIMonitorSec = "100ms";
   };
 
-  # Switchdev bridge offloading FDB entries between bond0 (A/A VF LAG) and VF representors (eno1r*).
-  # VLAN-aware: bond0 carries the pub VLAN untagged (PVID 100, matching ghostholding's native VLAN)
-  # plus tagged VM VLANs; each active VF representor gets its own VM's PVID.
-  systemd.network.netdevs."br0" = {
-    netdevConfig = {
-      Kind = "bridge";
-      Name = "br0";
-      MACAddress = "38:05:25:37:2b:d0";
-    };
-    # Intel ice switchdev VF representors only support ONE VLAN per port: if the bridge
-    # assigns default PVID 1 on enslave, systemd-networkd's step-1 add of VLAN 200 hits
-    # -EEXIST before step-2 can delete VLAN 1. Disable DefaultPVID so ports start clean.
-    bridgeConfig = {
-      VLANFiltering = true;
-      DefaultPVID = "none";
-    };
+  # Switchdev bridge offloading FDB entries between bond0 (A/A VF LAG) and active VF representors.
+  # Keep VLANFiltering disabled: Linux 6.18 Intel ice switchdev + A/A VF-LAG hits kernel oopses
+  # and port-VLAN conflicts when bridge VLAN filtering is enabled on br0.
+  systemd.network.netdevs."br0".netdevConfig = {
+    Kind = "bridge";
+    Name = "br0";
+    MACAddress = "38:05:25:37:2b:d0";
   };
 
   systemd.network.networks = {
@@ -103,14 +84,6 @@ in
         LinkLocalAddressing = "no";
       };
       linkConfig.RequiredForOnline = "carrier";
-      bridgeVLANs = [
-        {
-          VLAN = hostNativeVlan;
-          PVID = hostNativeVlan;
-          EgressUntagged = hostNativeVlan;
-        }
-      ]
-      ++ map (id: { VLAN = id; }) vmTrunkVlans;
     };
 
     "40-br0" = {
@@ -122,14 +95,6 @@ in
       };
 
       dhcpV6Config.WithoutRA = "solicit";
-
-      bridgeVLANs = [
-        {
-          VLAN = hostNativeVlan;
-          PVID = hostNativeVlan;
-          EgressUntagged = hostNativeVlan;
-        }
-      ];
     };
 
     "home-wg" = {
@@ -167,13 +132,6 @@ in
         LinkLocalAddressing = "no";
       };
       linkConfig.RequiredForOnline = "no";
-      bridgeVLANs = [
-        {
-          VLAN = vm.vlanId;
-          PVID = vm.vlanId;
-          EgressUntagged = vm.vlanId;
-        }
-      ];
     }
   ) peerVms;
 

@@ -111,7 +111,7 @@
       policy = {
         tagOwners."tag:llm" = [ "autogroup:admin" ];
         hosts."experimental-skin" = "100.123.106.62";
-        # th llama box reads whatever iris sends it, so it only gets zoomies 4 deploys
+        # th llama box reads whatever iris sends it, so it only gets zoomies (deploys), bao (secrets), nd monitoring (logs)
         grants = [
           {
             src = [ "tag:llm" ];
@@ -122,8 +122,12 @@
         tests = [
           {
             src = "tag:llm";
-            accept = [ "tag:zoomies:443" ];
+            accept = [
+              "tag:bao:443"
+              "tag:zoomies:443"
+            ];
             deny = [
+              "tag:bao:22"
               "100.94.133.98:22" # peer2peer
               "100.115.168.56:22" # psychoboost
               "100.122.142.89:22" # pawpatch

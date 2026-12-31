@@ -515,6 +515,14 @@ in
             StandardInput = "socket";
             StandardOutput = "journal";
             StandardError = "journal";
+            PrivateTmp = true;
+            PrivateDevices = true;
+            NoNewPrivileges = true;
+            CapabilityBoundingSet = [ ];
+            ProtectKernelTunables = true;
+            ProtectKernelModules = true;
+            ProtectControlGroups = true;
+            LockPersonality = true;
             ExecStart = systemd.script {
               inherit pkgs;
               name = "vintagestory-start";

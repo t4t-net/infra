@@ -67,17 +67,30 @@ in
           }
         ];
         locations = {
+          "/" = {
+            return = "404";
+          };
           "= ${prefix}/v1/messages" = {
             proxyPass = "https://anthropic/v1/messages";
-            extraConfig = upstream;
+            extraConfig = ''
+              ${upstream}
+              limit_except POST { deny all; }
+            '';
           };
           "= ${prefix}/v1/messages/count_tokens" = {
             proxyPass = "https://anthropic/v1/messages/count_tokens";
-            extraConfig = upstream;
+            extraConfig = ''
+              ${upstream}
+              limit_except POST { deny all; }
+            '';
           };
-          "${prefix}/v1/models" = {
-            proxyPass = "https://anthropic/v1/models";
-            extraConfig = upstream;
+          "~ ^${lib.escapeRegex prefix}/v1/models(?:/[A-Za-z0-9._:-]+)?/?$" = {
+            proxyPass = "https://anthropic";
+            extraConfig = ''
+              rewrite ^${lib.escapeRegex prefix}(/v1/models.*)$ $1 break;
+              ${upstream}
+              limit_except GET { deny all; }
+            '';
           };
         };
       };

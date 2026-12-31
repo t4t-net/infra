@@ -27,6 +27,8 @@
         RestartSec = "5s";
         DynamicUser = true;
         StateDirectory = "nocturne-recorder";
+        StateDirectoryMode = "0700";
+        UMask = "0077";
         ProtectHome = true;
         PrivateDevices = true;
         CapabilityBoundingSet = [ ];

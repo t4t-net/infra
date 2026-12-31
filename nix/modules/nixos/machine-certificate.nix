@@ -298,6 +298,18 @@ in
               Restart = "always";
               RestartSec = "5s";
               UMask = "0027";
+              ProtectHome = true;
+              PrivateTmp = true;
+              PrivateDevices = true;
+              ProtectKernelTunables = true;
+              ProtectKernelModules = true;
+              ProtectControlGroups = true;
+              LockPersonality = true;
+              RestrictAddressFamilies = [
+                "AF_INET"
+                "AF_INET6"
+                "AF_UNIX"
+              ];
             };
             Install.WantedBy = [ "multi-user.target" ];
           };

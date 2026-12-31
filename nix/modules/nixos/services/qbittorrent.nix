@@ -39,8 +39,9 @@ in
         QueueingSystemEnabled = false;
       };
       Preferences.WebUI = {
-        # Only reachable thru tailscale serve, which proxies from localhost,
-        # so let the tailnet (and the *arrs) in without a password like rutorrent did
+        # Only reachable thru tailscale serve, which proxies from localhost.
+        # TODO(ellie): LocalHostAuth = false trusts every local process/tailscale
+        # connection w/o auth; re-enable once a WebUI password/identity proxy is set up
         Address = "127.0.0.1";
         LocalHostAuth = false;
         ServerDomains = "qbittorrent.tail09d5b.ts.net;localhost;127.0.0.1";
@@ -48,13 +49,20 @@ in
     };
 
     systemd-nix.dropIns."qbittorrent.service".t4t.Service = {
-      # Match rtorrent's umask so the *arrs can pick up completed downloads
-      UMask = "0000";
+      # Group rw (0002) so qbittorrent + the *arrs (in qbittorrent group) can share downloads
+      UMask = "0002";
       LimitNOFILE = 262144;
     };
 
+    # *arrs need group access to qbittorrent's 0775 download tree; unpackerr's container
+    # root can read/write regardless, and sets its own 0755/0644 extracted files.
+    users.users =
+      lib.optionalAttrs config.services.sonarr.enable { sonarr.extraGroups = [ "qbittorrent" ]; }
+      // lib.optionalAttrs config.services.radarr.enable { radarr.extraGroups = [ "qbittorrent" ]; }
+      // lib.optionalAttrs config.services.lidarr.enable { lidarr.extraGroups = [ "qbittorrent" ]; };
+
     systemd.tmpfiles.rules = [
-      "d ${downloadDir} 0777 qbittorrent qbittorrent -"
+      "d ${downloadDir} 0775 qbittorrent qbittorrent -"
     ];
 
     # The upstream openFirewall only does TCP, and we want uTP/DHT too

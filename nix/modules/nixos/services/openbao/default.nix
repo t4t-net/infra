@@ -156,6 +156,22 @@ in
 
     users.groups."openbao" = { };
 
+    # Only openbao itself (plus root for maintenance) may connect 2 th local AWS Roles Anywhere
+    # signing helper on 127.0.0.1:9911; any other local user/service must be dropped.
+    networking.firewall.extraCommands = ''
+      iptables -D OUTPUT -o lo -p tcp --dport 9911 -j DROP 2>/dev/null || true
+      iptables -D OUTPUT -o lo -p tcp --dport 9911 -m owner --uid-owner root -j ACCEPT 2>/dev/null || true
+      iptables -D OUTPUT -o lo -p tcp --dport 9911 -m owner --uid-owner openbao -j ACCEPT 2>/dev/null || true
+      iptables -I OUTPUT 1 -o lo -p tcp --dport 9911 -m owner --uid-owner openbao -j ACCEPT
+      iptables -I OUTPUT 2 -o lo -p tcp --dport 9911 -m owner --uid-owner root -j ACCEPT
+      iptables -I OUTPUT 3 -o lo -p tcp --dport 9911 -j DROP
+    '';
+    networking.firewall.extraStopCommands = ''
+      iptables -D OUTPUT -o lo -p tcp --dport 9911 -j DROP 2>/dev/null || true
+      iptables -D OUTPUT -o lo -p tcp --dport 9911 -m owner --uid-owner root -j ACCEPT 2>/dev/null || true
+      iptables -D OUTPUT -o lo -p tcp --dport 9911 -m owner --uid-owner openbao -j ACCEPT 2>/dev/null || true
+    '';
+
     # 443 nd 8201 stay tailscale-only (tailscale0 is already trusted in tailscale.nix);
     # port 80 is opened by machine-certificate.nix for ACME HTTP-01
   };

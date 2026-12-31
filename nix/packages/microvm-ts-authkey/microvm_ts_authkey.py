@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 import urllib.error
@@ -19,13 +20,40 @@ import urllib.request
 from pathlib import Path
 
 DEFAULT_API_BASE = "https://api.tailscale.com"
+MAX_STATE_FILE_BYTES = 1024 * 1024
+
+
+def _read_regular_file_capped(path: Path, max_bytes: int) -> str:
+    """Read a regular file without following symlinks, blocking on FIFOs, or reading unbounded data."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    fd = os.open(path, flags)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"{path} is not a regular file")
+        if st.st_size > max_bytes:
+            raise OSError(f"{path} exceeds {max_bytes} bytes")
+        chunks: list[bytes] = []
+        remaining = max_bytes + 1
+        while remaining > 0:
+            chunk = os.read(fd, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        data = b"".join(chunks)
+        if len(data) > max_bytes:
+            raise OSError(f"{path} exceeds {max_bytes} bytes")
+        return data.decode("utf-8")
+    finally:
+        os.close(fd)
 
 
 def is_tailscale_enrolled(state_file: Path) -> bool:
     """Return True if tailscaled.state already holds an authenticated login profile."""
     try:
-        raw = state_file.read_text(encoding="utf-8").strip()
-    except OSError:
+        raw = _read_regular_file_capped(state_file, MAX_STATE_FILE_BYTES).strip()
+    except (OSError, UnicodeDecodeError):
         return False
     if not raw:
         return False

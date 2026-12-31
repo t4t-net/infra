@@ -59,4 +59,14 @@ in
     postSetup = ipRules "add" "";
     postShutdown = delRules;
   };
+
+  # hermes reads untrusted discord input nd runs in a container on host networking; never let
+  # her UID reach DigitalOcean's metadata service (169.254.169.254) for the instance identity
+  networking.firewall.extraCommands = ''
+    iptables -D OUTPUT -d 169.254.169.254 -m owner --uid-owner hermes -j DROP 2>/dev/null || true
+    iptables -I OUTPUT -d 169.254.169.254 -m owner --uid-owner hermes -j DROP
+  '';
+  networking.firewall.extraStopCommands = ''
+    iptables -D OUTPUT -d 169.254.169.254 -m owner --uid-owner hermes -j DROP 2>/dev/null || true
+  '';
 }

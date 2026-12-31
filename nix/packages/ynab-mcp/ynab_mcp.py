@@ -12,6 +12,7 @@ import asyncio
 import datetime
 import json
 import os
+import re
 import secrets
 import time
 from pathlib import Path
@@ -24,9 +25,31 @@ from mcp.types import ToolAnnotations
 API = "https://api.ynab.com/v1"
 TOKEN_URL = "https://app.ynab.com/oauth/token"
 
+UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+MONTH_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
 
 class YnabError(Exception):
     pass
+
+
+def check_id(value: str, name: str) -> str:
+    if not isinstance(value, str) or not UUID_RE.fullmatch(value):
+        raise YnabError(f"{name} must b a ynab uuid")
+    return value
+
+
+def check_plan_id(plan_id: str | None, default: str) -> str:
+    plan = plan_id or default
+    if plan != "last-used":
+        check_id(plan, "plan_id")
+    return plan
+
+
+def check_month(month: str) -> str:
+    if month != "current" and not MONTH_RE.fullmatch(month):
+        raise YnabError('month must b YYYY-MM-DD or "current"')
+    return month
 
 
 class GrantDead(YnabError):
@@ -105,8 +128,8 @@ class Tokens:
             if new != refresh:
                 self._save(new)
             # ynab already refuses writes, this just stops us running on a grant tht came back wider
-            if body.get("scope", "read-only") != "read-only":
-                raise YnabError(f"grant has scope {body['scope']!r}, refusing 2 use it")
+            if body.get("scope") != "read-only":
+                raise YnabError(f"grant has scope {body.get('scope')!r}, refusing 2 use it")
             self._use(body)
             return self._access
 
@@ -128,8 +151,8 @@ class Tokens:
                 _, detail = oauth_detail(r)
                 raise YnabError(f"code exchange failed: {r.status_code} {detail or ''}")
             body = r.json()
-            if body.get("scope", "read-only") != "read-only":
-                raise YnabError(f"grant has scope {body['scope']!r}, refusing 2 use it")
+            if body.get("scope") != "read-only":
+                raise YnabError(f"grant has scope {body.get('scope')!r}, refusing 2 use it")
             if not body.get("refresh_token"):
                 raise YnabError("ynab sent no refresh token, so this grant would die in 2h")
             await check(body["access_token"])
@@ -222,7 +245,8 @@ def build_server(ynab, tokens, plan_id):
         """Accounts with their working, cleared and uncleared balances. Debt accounts are negative.
         Loans include interest rates and minimum payments keyed by the month they took effect.
         Off-budget accounts (on_budget false) are tracking only and don't affect the budget."""
-        data = await ynab.get(f"/plans/{plan_id or plan_id_default}/accounts")
+        plan = check_plan_id(plan_id, plan_id_default)
+        data = await ynab.get(f"/plans/{plan}/accounts")
         return compact([
             pick(
                 a, "id", "name", "type", "on_budget", "closed", "balance", "cleared_balance",
@@ -248,7 +272,9 @@ def build_server(ynab, tokens, plan_id):
 
         Hidden categories are left out unless include_hidden, except ones that still hold money
         or had activity, which are always shown; hidden_omitted counts the rest."""
-        data = (await ynab.get(f"/plans/{plan_id or plan_id_default}/months/{month}"))["month"]
+        plan = check_plan_id(plan_id, plan_id_default)
+        check_month(month)
+        data = (await ynab.get(f"/plans/{plan}/months/{month}"))["month"]
         out = pick(data, "month", "note", "income", "budgeted", "activity", "to_be_budgeted", "age_of_money")
         cats, omitted = [], 0
         for c in data["categories"]:
@@ -277,7 +303,8 @@ def build_server(ynab, tokens, plan_id):
         month, so the newest row can be a month that hasn't started."""
         if since is None:
             since = (datetime.date.today().replace(day=1) - datetime.timedelta(days=365)).replace(day=1).isoformat()
-        data = await ynab.get(f"/plans/{plan_id or plan_id_default}/months")
+        plan = check_plan_id(plan_id, plan_id_default)
+        data = await ynab.get(f"/plans/{plan}/months")
         return compact([
             pick(m, "month", "income", "budgeted", "activity", "to_be_budgeted", "age_of_money")
             for m in data["months"]
@@ -290,7 +317,8 @@ def build_server(ynab, tokens, plan_id):
         payee_id filter. At most 50 matches, so make search more specific if truncated is true.
         Transfer payees have a transfer_account_id."""
         # th full list is thousands of payees, way past wat hermes will show her in one result
-        data = await ynab.get(f"/plans/{plan_id or plan_id_default}/payees")
+        plan = check_plan_id(plan_id, plan_id_default)
+        data = await ynab.get(f"/plans/{plan}/payees")
         needle = search.casefold()
         hits = [p for p in data["payees"] if not p["deleted"] and needle in p["name"].casefold()]
         return compact({
@@ -325,9 +353,15 @@ def build_server(ynab, tokens, plan_id):
         when totaling. Off-budget accounts aren't part of the budget either. Splits list their
         subtransactions; when filtering by category or payee, split parts come back as their own
         rows w type "subtransaction" and a parent_transaction_id instead."""
-        plan = plan_id or plan_id_default
+        plan = check_plan_id(plan_id, plan_id_default)
         if sum(x is not None for x in (account_id, category_id, payee_id)) > 1:
             raise YnabError("pick at most one of account_id, category_id, payee_id")
+        if account_id is not None:
+            check_id(account_id, "account_id")
+        if category_id is not None:
+            check_id(category_id, "category_id")
+        if payee_id is not None:
+            check_id(payee_id, "payee_id")
         if limit < 1:
             raise YnabError("limit has 2 b at least 1")
         kind = only_uncategorized_or_unapproved
@@ -375,7 +409,8 @@ def build_server(ynab, tokens, plan_id):
     @tool
     async def get_scheduled_transactions(plan_id: str | None = None) -> str:
         """Upcoming scheduled (recurring) transactions. Splits list their subtransactions."""
-        data = await ynab.get(f"/plans/{plan_id or plan_id_default}/scheduled_transactions")
+        plan = check_plan_id(plan_id, plan_id_default)
+        data = await ynab.get(f"/plans/{plan}/scheduled_transactions")
         out = []
         for s in data["scheduled_transactions"]:
             if s["deleted"]:
@@ -427,6 +462,7 @@ def build_server(ynab, tokens, plan_id):
         # wen th old grant is really dead, nd only if th new one can see her plan
         if not plan_id:
             raise YnabError("YNAB_PLAN_ID isnt set, so theres no way 2 check whose budget a code is 4")
+        check_id(plan_id, "YNAB_PLAN_ID")
         if not await grant_is_dead():
             raise YnabError("th current grant still works, refusing 2 replace it")
         reply = code.strip()

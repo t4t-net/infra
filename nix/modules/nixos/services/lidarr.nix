@@ -26,7 +26,10 @@ in
       }
     ];
 
-    services.lidarr.enable = true;
+    services.lidarr = {
+      enable = true;
+      settings.server.bindaddress = "127.0.0.1";
+    };
     rv32ima.machine.tailscale.services.${cfg.tailscaleService} = {
       targetUnit = "lidarr.service";
       port = 8686;

@@ -32,6 +32,10 @@
     enable = true;
     matchConfig.PermanentMACAddress = "38:05:25:38:07:AE";
     DHCP = "yes";
+    dhcpV4Config = {
+      UseRoutes = false;
+      UseDNS = false;
+    };
   };
 
   systemd.network.netdevs."bond0".netdevConfig = {
@@ -320,6 +324,11 @@
     ip6tables -t mangle -A home-sit-egress -d fe80::/10 -j DROP
     ip6tables -t mangle -A FORWARD -i home-sit -j home-sit-egress
 
+    # microVMs get public connectivity over their SR-IOV VF nd may only talk 2 th host mgmt
+    # IP (10.10.1.1, INPUT) on microvm0; never forward them into br0/home-wg/wg-iris.
+    ip46tables -t mangle -D FORWARD -i microvm0 -j DROP 2>/dev/null || true
+    ip46tables -t mangle -A FORWARD -i microvm0 -j DROP
+
     # wg-iris is untrusted: no unsolicited inbound to peer2peer itself
     ip46tables -I nixos-fw 1 -i wg-iris -m conntrack --ctstate ESTABLISHED,RELATED -j nixos-fw-accept
     ip46tables -I nixos-fw 2 -i wg-iris -j DROP
@@ -331,6 +340,7 @@
     ip6tables -t mangle -D FORWARD -i home-sit -j home-sit-egress 2>/dev/null || true
     ip6tables -t mangle -F home-sit-egress 2>/dev/null || true
     ip6tables -t mangle -X home-sit-egress 2>/dev/null || true
+    ip46tables -t mangle -D FORWARD -i microvm0 -j DROP 2>/dev/null || true
   '';
 
   boot.kernel.sysctl = {

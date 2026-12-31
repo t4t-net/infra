@@ -129,7 +129,7 @@ let
 
       # don't trust hydra to hand us the right job: a typo'd job name switching pawpatch to
       # psychoboost's system would be a very bad day
-      if [[ $path != /nix/store/*-nixos-system-"$HOST"-* ]]; then
+      if [[ ! $path =~ ^/nix/store/[0-9a-z]{32}-nixos-system-"$HOST"-[A-Za-z0-9._+-]+$ ]]; then
         echo "${build} $build_id gave '$path', which isn't a system for $HOST, refusing" >&2
         exit 1
       fi
@@ -142,6 +142,7 @@ let
       # have this module at all yet). from here on only builds newer than this one get deployed
       if [[ -z $last ]]; then
         echo "first run, adopting ${build} $build_id as already applied: $path"
+        nix-store --realise "$path" >/dev/null
         ln -sfn "$path" "$STATE"
         last=$path
       fi

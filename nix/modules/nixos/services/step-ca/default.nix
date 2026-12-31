@@ -51,6 +51,17 @@ in
         ReadWritePaths = ""; # override upstream
         AmbientCapabilities = "CAP_NET_BIND_SERVICE";
         CapabilityBoundingSet = "CAP_NET_BIND_SERVICE";
+        NoNewPrivileges = true;
+        PrivateDevices = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectControlGroups = true;
+        LockPersonality = true;
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+          "AF_UNIX"
+        ];
 
         ExecStart = [
           "" # override upstream
@@ -65,6 +76,12 @@ in
         StateDirectory = "step-ca";
       };
     };
+
+    # systemd reads EnvironmentFile as root before dropping privileges, so the KMS/CA env
+    # file (AWS creds) only needs to be root-readable; enforce 0600 if present.
+    systemd.tmpfiles.rules = [
+      "z /etc/step-ca/environment 0600 root root -"
+    ];
 
     users.users.step-ca = {
       home = "/var/lib/private/step-ca";
@@ -180,8 +197,6 @@ in
               caaIdentities = [ ];
               challenges = [
                 "http-01"
-                "dns-01"
-                "tls-alpn-01"
               ];
             }
             {
@@ -266,11 +281,12 @@ in
                   "*.sfo.t4t.net"
                 ];
               };
-              # iris is untrusted nd uses openbao approle, so never mint her an x509 leaf
+              # iris nd experimental-skin r untrusted, so never mint them x509 leaves
               deny = {
                 dns = [
                   "iris.sfo.t4t.net"
                   "iris.tail09d5b.ts.net"
+                  "experimental-skin.tail09d5b.ts.net"
                 ];
               };
               allowWildcardNames = false;

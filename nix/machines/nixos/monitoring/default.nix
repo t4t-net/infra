@@ -32,11 +32,17 @@
         };
         autoApprovers.services."svc:vm" = [ "tag:monitoring" ];
         grants = [
-          # tsidp runs here nd everyone on th tailnet needs 2 reach it
+          # tsidp runs here; only humans, OpenBao nd monitoring need 2 reach it over https.
+          # untrusted workload tags (iris/llm/pod4) must never touch th idp
           {
-            src = [ "*" ];
+            src = [
+              "autogroup:member"
+              "autogroup:admin"
+              "tag:bao"
+              "tag:monitoring"
+            ];
             dst = [ "tag:idp" ];
-            ip = [ "*" ];
+            ip = [ "tcp:443" ];
           }
           # node_exporter scraping across th tailnet
           {

@@ -95,11 +95,7 @@ in
         lib.types.path
         lib.types.package
       ];
-      default = pkgs.writeText "t4t-root-ca-bundle.crt" (
-        builtins.readFile ../../../certificates/root-ca.crt
-        + "\n"
-        + builtins.readFile ../../../certificates/root-ca-pqc.crt
-      );
+      default = ../../../certificates/root-ca-pqc.crt;
       description = "Root CA certificate (or PEM bundle) used to verify step-ca and issued machine certs.";
     };
 

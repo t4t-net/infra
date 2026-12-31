@@ -11,7 +11,7 @@ let
     + "\n"
     + builtins.readFile ../../../../../certificates/root-ca-pqc.crt
   );
-  intermediateCA = ../../../../../certificates/intermediate-ca.crt;
+  intermediateCA = ../../../../../certificates/intermediate-ca-pqc.crt;
 in
 {
   options.rv32ima.services.openbao.enable = lib.mkEnableOption "OpenBao secrets server";
@@ -92,7 +92,7 @@ in
           "--certificate ${certCfg.certDir}/cert.pem"
           "--intermediates ${intermediateCA}"
           "--private-key ${certCfg.keyFile}"
-          "--trust-anchor-arn arn:aws:rolesanywhere:us-west-2:950051656333:trust-anchor/3b2c1301-443d-4b95-810e-2ac4a09fc3b2"
+          "--trust-anchor-arn arn:aws:rolesanywhere:us-west-2:950051656333:trust-anchor/29966e5b-2b90-4549-bf72-60b2a126252b"
           "--profile-arn arn:aws:rolesanywhere:us-west-2:950051656333:profile/f204394b-11b7-4b48-a584-73c11a7cfc17"
           "--role-arn arn:aws:iam::950051656333:role/system/openbao-instance"
           "--port 9911"

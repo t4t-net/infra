@@ -269,8 +269,8 @@
         }
         {
           alert = "TlsCertExpiringCritical";
-          # step-ca uses 24h auto-renewing internal certs (covered by StepCaCertExpiring below)
-          expr = ''(probe_ssl_earliest_cert_expiry{job="blackbox-http", service!="step-ca"} - time()) < 3 * 86400'';
+          # step-ca (24h) and openbao (48h) use short-lived auto-renewing internal certs below
+          expr = ''(probe_ssl_earliest_cert_expiry{job="blackbox-http", service!~"step-ca|openbao"} - time()) < 3 * 86400'';
           "for" = "10m";
           labels.severity = "page";
           annotations = {
@@ -280,7 +280,7 @@
         }
         {
           alert = "TlsCertExpiringSoon";
-          expr = ''(probe_ssl_earliest_cert_expiry{job="blackbox-http", service!="step-ca"} - time()) < 14 * 86400'';
+          expr = ''(probe_ssl_earliest_cert_expiry{job="blackbox-http", service!~"step-ca|openbao"} - time()) < 14 * 86400'';
           "for" = "1h";
           labels.severity = "warn";
           annotations = {
@@ -295,6 +295,17 @@
           labels.severity = "page";
           annotations = {
             summary = "step-ca short-lived TLS cert expires in <6h (auto-renewal stuck?)";
+            description = "certificate on {{ $labels.instance }} expires in {{ $value | humanizeDuration }}.";
+          };
+        }
+        {
+          alert = "OpenBaoCertExpiring";
+          # 48h machine leaf renews at 16h remaining; <12h means certd missed renewal for 4h
+          expr = ''(probe_ssl_earliest_cert_expiry{job="blackbox-http", service="openbao"} - time()) < 12 * 3600'';
+          "for" = "10m";
+          labels.severity = "page";
+          annotations = {
+            summary = "OpenBao 48h TLS cert expires in <12h (certd renewal stuck?)";
             description = "certificate on {{ $labels.instance }} expires in {{ $value | humanizeDuration }}.";
           };
         }
@@ -320,21 +331,22 @@
         }
         {
           alert = "MachineX509CertExpiringCritical";
-          expr = ''(certd_x509_not_after_timestamp_seconds{job="certd"} - time()) < 7 * 86400'';
+          # 48h machine leaf renews at 16h remaining; <6h means certd failed for >10h
+          expr = ''(certd_x509_not_after_timestamp_seconds{job="certd"} - time()) < 6 * 3600'';
           "for" = "10m";
           labels.severity = "page";
           annotations = {
-            summary = "machine X.509 cert on {{ $labels.host }} expires in <7 days";
+            summary = "machine X.509 cert on {{ $labels.host }} expires in <6h";
             description = "certd machine certificate on {{ $labels.host }} expires in {{ $value | humanizeDuration }}.";
           };
         }
         {
           alert = "MachineX509CertExpiringSoon";
-          expr = ''(certd_x509_not_after_timestamp_seconds{job="certd"} - time()) < 30 * 86400'';
+          expr = ''(certd_x509_not_after_timestamp_seconds{job="certd"} - time()) < 12 * 3600'';
           "for" = "1h";
           labels.severity = "warn";
           annotations = {
-            summary = "machine X.509 cert on {{ $labels.host }} expires in <30 days";
+            summary = "machine X.509 cert on {{ $labels.host }} expires in <12h";
             description = "certd machine certificate on {{ $labels.host }} expires in {{ $value | humanizeDuration }}.";
           };
         }

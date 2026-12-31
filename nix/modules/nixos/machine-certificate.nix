@@ -91,9 +91,16 @@ in
     };
 
     rootCA = lib.mkOption {
-      type = lib.types.path;
-      default = ../../../certificates/root-ca.crt;
-      description = "Root CA certificate used to verify step-ca and issued machine certs.";
+      type = lib.types.oneOf [
+        lib.types.path
+        lib.types.package
+      ];
+      default = pkgs.writeText "t4t-root-ca-bundle.crt" (
+        builtins.readFile ../../../certificates/root-ca.crt
+        + "\n"
+        + builtins.readFile ../../../certificates/root-ca-pqc.crt
+      );
+      description = "Root CA certificate (or PEM bundle) used to verify step-ca and issued machine certs.";
     };
 
     sshHostCA = lib.mkOption {
@@ -230,13 +237,20 @@ in
           };
         };
 
-        # Trust t4t.net SSH host certificates for all users on this machine.
+        # Trust t4t.net SSH host certificates for all users on this machine (legacy P-256 + P-384).
         programs.ssh.knownHosts."t4t.net-ssh-ca" = {
           certAuthority = true;
           hostNames = [
             "*"
           ];
           publicKey = lib.fileContents cfg.sshHostCA;
+        };
+        programs.ssh.knownHosts."t4t.net-ssh-ca-p384" = {
+          certAuthority = true;
+          hostNames = [
+            "*"
+          ];
+          publicKey = lib.fileContents ../../../certificates/ssh-host-ca-p384.pub;
         };
 
         services.openssh.extraConfig = ''

@@ -1,7 +1,7 @@
 {
   mkShell,
   tenv,
-  step-cli,
+  unstable,
   step-kms-plugin,
   openbao,
   colmena,
@@ -11,7 +11,7 @@
 mkShell {
   packages = [
     tenv
-    step-cli
+    unstable.step-cli
     step-kms-plugin
     openbao
     colmena

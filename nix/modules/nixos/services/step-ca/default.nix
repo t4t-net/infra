@@ -80,6 +80,8 @@ in
       let
         rootCA = ../../../../../certificates/root-ca.crt;
         intermediateCA = ../../../../../certificates/intermediate-ca.crt;
+        rootCAPQC = ../../../../../certificates/root-ca-pqc.crt;
+        intermediateCAPQC = ../../../../../certificates/intermediate-ca-pqc.crt;
         # x5c takes its sans from th token, not th leaf, so any host could mint a leaf 4 another
         # host's name nd then get that host's ssh cert. google's x509 path skips googleSSHTemplate
         # nd ends up in th same place. acme is th only thing that needs x509, so these get none
@@ -184,8 +186,10 @@ in
                   roots = [
                     (builtins.readFile "${rootCA}")
                     (builtins.readFile "${intermediateCA}")
+                    (builtins.readFile "${rootCAPQC}")
+                    (builtins.readFile "${intermediateCAPQC}")
                   ];
-                  rootsStr = pkgs.lib.strings.concatStrings roots;
+                  rootsStr = pkgs.lib.strings.concatStringsSep "\n" roots;
                 in
                 pkgs.lib.toBase64 rootsStr;
               claims = {

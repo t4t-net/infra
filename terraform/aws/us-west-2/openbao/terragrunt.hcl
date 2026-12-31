@@ -7,6 +7,7 @@ terraform {
 }
 
 inputs = {
-  prefix      = "openbao"
-  root_ca_pem = file("${get_terragrunt_dir()}/../../../../certificates/root-ca.crt")
+  prefix          = "openbao"
+  root_ca_pem     = file("${get_terragrunt_dir()}/../../../../certificates/root-ca.crt")
+  root_ca_pqc_pem = file("${get_terragrunt_dir()}/../../../../certificates/root-ca-pqc.crt")
 }

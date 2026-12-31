@@ -42,7 +42,13 @@
     };
 
     services.openssh.extraConfig = ''
-      TrustedUserCAKeys ${../../../certificates/ssh-user-ca.pub}
+      TrustedUserCAKeys ${pkgs.writeText "t4t-ssh-user-cas.pub" (
+        lib.concatStringsSep "\n" [
+          (lib.trim (builtins.readFile ../../../certificates/ssh-user-ca.pub))
+          (lib.trim (builtins.readFile ../../../certificates/ssh-user-ca-p384.pub))
+        ]
+        + "\n"
+      )}
     '';
 
     # both, cuz with UsePAM keyboard-interactive is a password prompt by another name. console logins
@@ -90,7 +96,10 @@
     environment.etc =
       (lib.optionalAttrs (vars' ? machineID) { machine-id.text = "${vars'.machineID}\n"; })
       // {
-        "ca.t4t.net.crt".text = builtins.readFile ../../../certificates/root-ca.crt;
+        "ca.t4t.net.crt".text =
+          builtins.readFile ../../../certificates/root-ca.crt
+          + "\n"
+          + builtins.readFile ../../../certificates/root-ca-pqc.crt;
       };
     boot.kernelParams = lib.optional (vars' ? machineID) "systemd.machine_id=${vars'.machineID}";
     # an id from the kernel cmdline counts as transient, so systemd mounts it over /etc/machine-id and
@@ -105,6 +114,11 @@
         ca.t4t.net
         =========
         ${builtins.readFile ../../../certificates/root-ca.crt}
+      ''
+      ''
+        ca.t4t.net (ML-DSA-87)
+        ======================
+        ${builtins.readFile ../../../certificates/root-ca-pqc.crt}
       ''
     ];
 

@@ -296,7 +296,10 @@ func (cr *CertReloader) reloadLocked() error {
 
 func tlsConfigFor(reloader *CertReloader) *tls.Config {
 	return &tls.Config{
-		MinVersion:     tls.VersionTLS13,
+		MinVersion: tls.VersionTLS13,
+		// Force HTTP/1.1 over TLS: systemd-journal-upload + libcurl hit
+		// "Buffer space is too small to write entry." over HTTP/2 (systemd#39166).
+		NextProtos:     []string{"http/1.1"},
 		GetCertificate: reloader.GetCertificate,
 	}
 }
@@ -588,6 +591,8 @@ func main() {
 	server := &http.Server{
 		Handler:   handler,
 		TLSConfig: tlsConfigFor(reloader),
+		// Disable HTTP/2 (systemd-journal-upload breaks over h2: systemd#39166).
+		TLSNextProto: make(map[string]func(*http.Server, *tls.Conn, http.Handler)),
 		// No ReadTimeout/WriteTimeout: journal-upload holds long-lived streaming POSTs.
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,

@@ -7,8 +7,13 @@
 }:
 let
   peerVms = self.lib.vars.microvms.vmsForHost "peer2peer";
-  # host itself stays untagged on the pub VLAN (100); every other VM VLAN is trunked to the switch
+  # ghostholding sends pub (VLAN 100) untagged on lag-p2p, so on the wire those frames carry no tag.
+  # Use VLAN 1 locally on br0/bond0 for untagged host traffic: in Intel ice_eswitch_br_set_pvid(),
+  # vid == 1 is a no-op (`if (port->pvid == vlan->vid || vlan->vid == 1) return 0;`), whereas any
+  # non-1 PVID on bond0/br0 fails on uplink (-EOPNOTSUPP) and leaks port->pvid=100 onto VF
+  # representors (causing -EEXIST when programming VLAN 200 on eno1r*).
   pubVlanId = self.lib.vars.microvms.vlanIds.pub;
+  hostNativeVlan = 1;
   vmTrunkVlans = lib.unique (
     lib.filter (id: id != pubVlanId) (map (v: v.vlanId) (builtins.attrValues peerVms))
   );
@@ -100,9 +105,9 @@ in
       linkConfig.RequiredForOnline = "carrier";
       bridgeVLANs = [
         {
-          VLAN = pubVlanId;
-          PVID = pubVlanId;
-          EgressUntagged = pubVlanId;
+          VLAN = hostNativeVlan;
+          PVID = hostNativeVlan;
+          EgressUntagged = hostNativeVlan;
         }
       ]
       ++ map (id: { VLAN = id; }) vmTrunkVlans;
@@ -120,9 +125,9 @@ in
 
       bridgeVLANs = [
         {
-          VLAN = pubVlanId;
-          PVID = pubVlanId;
-          EgressUntagged = pubVlanId;
+          VLAN = hostNativeVlan;
+          PVID = hostNativeVlan;
+          EgressUntagged = hostNativeVlan;
         }
       ];
     };

@@ -50,7 +50,37 @@
     services.openssh.settings = {
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;
+      KexAlgorithms = [
+        "mlkem768x25519-sha256"
+        "sntrup761x25519-sha512@openssh.com"
+      ];
+      Ciphers = [
+        "chacha20-poly1305@openssh.com"
+        "aes256-gcm@openssh.com"
+      ];
+      CASignatureAlgorithms = "ecdsa-sha2-nistp384";
+      AllowAgentForwarding = false;
+      AllowTcpForwarding = false;
+      AllowStreamLocalForwarding = false;
+      AuthorizedKeysFile = "/etc/ssh/authorized_keys.d/%u";
     };
+    # settings.AuthorizedKeysFile above takes precedence, but also stop nixpkgs from adding
+    # %h/.ssh/authorized_keys to the extraConfig line
+    services.openssh.authorizedKeysInHomedir = false;
+
+    boot.kernel.sysctl = {
+      "kernel.yama.ptrace_scope" = 2;
+      "kernel.kptr_restrict" = 2;
+      "kernel.dmesg_restrict" = 1;
+      "kernel.unprivileged_bpf_disabled" = 1;
+      "net.core.bpf_jit_harden" = 2;
+      "fs.suid_dumpable" = 0;
+      "kernel.kexec_load_disabled" = 1;
+      "fs.protected_fifos" = 2;
+      "fs.protected_regular" = 2;
+    };
+    security.sudo.execWheelOnly = true;
+    systemd.coredump.enable = false;
 
     # th nixos manual (man configuration.nix, nixos-help) evals every option on every host eval,
     # nd nobody reads it on a server

@@ -89,6 +89,9 @@ func startLocalStepCA(t *testing.T) *localStepCA {
 	writeFile(x5cSSHTpl, []byte(`{{- if ne .Type "host" -}}
 {{- fail "unauthorized: x5c only signs ssh host certificates" -}}
 {{- end -}}
+{{- if eq (len .Principals) 0 -}}
+{{- fail "unauthorized: ssh host cert requires at least one principal" -}}
+{{- end -}}
 {{- $allowed := list -}}
 {{- range .AuthorizationCrt.DNSNames -}}
 {{- if not (contains "*" .) -}}
@@ -103,14 +106,17 @@ func startLocalStepCA(t *testing.T) *localStepCA {
 {{- end -}}
 {
   "type": {{ toJson .Type }},
-  "keyId": {{ toJson .KeyID }},
+  "keyId": {{ toJson .AuthorizationCrt.Subject.CommonName }},
   "principals": {{ toJson .Principals }},
-  "extensions": {{ toJson .Extensions }},
-  "criticalOptions": {{ toJson .CriticalOptions }}
+  "extensions": {},
+  "criticalOptions": {}
 }`), 0o644)
 
 	sshTpl := filepath.Join(dir, "ssh.tpl")
-	writeFile(sshTpl, []byte(`{
+	writeFile(sshTpl, []byte(`{{- if ne .Type "host" -}}
+{{- fail "unauthorized: sshpop only renews ssh host certificates" -}}
+{{- end -}}
+{
   "type": {{ toJson .Type }},
   "keyId": {{ toJson .KeyID }},
   "principals": {{ toJson .Principals }},
@@ -157,7 +163,9 @@ func startLocalStepCA(t *testing.T) *localStepCA {
 					"type": "SSHPOP",
 					"name": "sshpop",
 					"claims": map[string]any{
-						"enableSSHCA": true,
+						"enableSSHCA":                true,
+						"defaultHostSSHCertDuration": "168h",
+						"maxHostSSHCertDuration":     "720h",
 					},
 					"options": map[string]any{
 						"ssh": map[string]any{"templateFile": sshTpl},
@@ -168,10 +176,10 @@ func startLocalStepCA(t *testing.T) *localStepCA {
 					"name":  "x5c",
 					"roots": rootsB64,
 					"claims": map[string]any{
-						"maxTLSCertDuration":     "8h",
-						"defaultTLSCertDuration": "2h",
-						"disableRenewal":         true,
-						"enableSSHCA":            true,
+						"defaultHostSSHCertDuration": "4h",
+						"maxHostSSHCertDuration":     "8h",
+						"disableRenewal":             true,
+						"enableSSHCA":                true,
 					},
 					"options": map[string]any{
 						"x509": map[string]any{"templateFile": x5cX509Tpl},
@@ -429,6 +437,9 @@ func TestRealStepCA_MLDSA87_X5CAndSSHPOP(t *testing.T) {
 	writeFile(x5cSSHTpl, []byte(`{{- if ne .Type "host" -}}
 {{- fail "unauthorized: x5c only signs ssh host certificates" -}}
 {{- end -}}
+{{- if eq (len .Principals) 0 -}}
+{{- fail "unauthorized: ssh host cert requires at least one principal" -}}
+{{- end -}}
 {{- $allowed := list -}}
 {{- range .AuthorizationCrt.DNSNames -}}
 {{- if not (contains "*" .) -}}
@@ -443,14 +454,17 @@ func TestRealStepCA_MLDSA87_X5CAndSSHPOP(t *testing.T) {
 {{- end -}}
 {
   "type": {{ toJson .Type }},
-  "keyId": {{ toJson .KeyID }},
+  "keyId": {{ toJson .AuthorizationCrt.Subject.CommonName }},
   "principals": {{ toJson .Principals }},
-  "extensions": {{ toJson .Extensions }},
-  "criticalOptions": {{ toJson .CriticalOptions }}
+  "extensions": {},
+  "criticalOptions": {}
 }`), 0o644)
 
 	sshTpl := filepath.Join(dir, "ssh.tpl")
-	writeFile(sshTpl, []byte(`{
+	writeFile(sshTpl, []byte(`{{- if ne .Type "host" -}}
+{{- fail "unauthorized: sshpop only renews ssh host certificates" -}}
+{{- end -}}
+{
   "type": {{ toJson .Type }},
   "keyId": {{ toJson .KeyID }},
   "principals": {{ toJson .Principals }},
@@ -492,7 +506,9 @@ func TestRealStepCA_MLDSA87_X5CAndSSHPOP(t *testing.T) {
 					"type": "SSHPOP",
 					"name": "sshpop",
 					"claims": map[string]any{
-						"enableSSHCA": true,
+						"enableSSHCA":                true,
+						"defaultHostSSHCertDuration": "168h",
+						"maxHostSSHCertDuration":     "720h",
 					},
 					"options": map[string]any{
 						"ssh": map[string]any{"templateFile": sshTpl},
@@ -503,10 +519,10 @@ func TestRealStepCA_MLDSA87_X5CAndSSHPOP(t *testing.T) {
 					"name":  "x5c",
 					"roots": rootsB64,
 					"claims": map[string]any{
-						"maxTLSCertDuration":     "8h",
-						"defaultTLSCertDuration": "2h",
-						"disableRenewal":         true,
-						"enableSSHCA":            true,
+						"defaultHostSSHCertDuration": "4h",
+						"maxHostSSHCertDuration":     "8h",
+						"disableRenewal":             true,
+						"enableSSHCA":                true,
 					},
 					"options": map[string]any{
 						"x509": map[string]any{"templateFile": x5cX509Tpl},
@@ -625,12 +641,22 @@ func TestRealStepCA_MLDSA87_X5CAndSSHPOP(t *testing.T) {
 		t.Fatalf("expected P-384 SSH host CA signature key, got %s", st1.Cert.SignatureKey.Type())
 	}
 
+	x5cDur := time.Unix(int64(st1.Cert.ValidBefore), 0).Sub(time.Unix(int64(st1.Cert.ValidAfter), 0))
+	if x5cDur < 3*time.Hour || x5cDur > 4*time.Hour+5*time.Minute {
+		t.Fatalf("expected x5c ssh host cert duration ~4h, got %s", x5cDur)
+	}
+
 	hostKey, err := sshMgr.readHostPrivateKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stepClient.RenewSSHWithPOP(ctx, st1.Cert, hostKey, "sshpop"); err != nil {
+	renewed, err := stepClient.RenewSSHWithPOP(ctx, st1.Cert, hostKey, "sshpop")
+	if err != nil {
 		t.Fatalf("ML-DSA-87 step-ca sshpop renew failed: %v\nstep-ca logs:\n%s", err, logs.String())
+	}
+	renewedDur := time.Unix(int64(renewed.ValidBefore), 0).Sub(time.Unix(int64(renewed.ValidAfter), 0))
+	if renewedDur <= 0 || renewedDur > 720*time.Hour {
+		t.Fatalf("expected sshpop ssh host cert duration within max 720h, got %s", renewedDur)
 	}
 
 	hostPub, err := sshMgr.readHostPublicKey()
@@ -639,6 +665,23 @@ func TestRealStepCA_MLDSA87_X5CAndSSHPOP(t *testing.T) {
 	}
 	if _, err := stepClient.SignSSHWithX5C(ctx, leafChain, leafKey, hostPub, "x5c", "pqcbox.sea.t4t.net", []string{"otherbox.sea.t4t.net"}); err == nil {
 		t.Fatal("expected ML-DSA-87 step-ca x5c-ssh.tpl to reject unauthorized principal")
+	}
+
+	// A user SSH cert must not be renewable through sshpop (would bypass disableRenewal on google OIDC)
+	userCert := &ssh.Certificate{
+		Key:             hostPub,
+		Serial:          999,
+		CertType:        ssh.UserCert,
+		KeyId:           "ellie",
+		ValidPrincipals: []string{"ellie"},
+		ValidAfter:      uint64(now.Add(-time.Minute).Unix()),
+		ValidBefore:     uint64(now.Add(time.Hour).Unix()),
+	}
+	if err := userCert.SignCert(rand.Reader, sshHostCASigner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stepClient.RenewSSHWithPOP(ctx, userCert, hostKey, "sshpop"); err == nil {
+		t.Fatal("expected sshpop to reject ssh user certificate renewal")
 	}
 }
 

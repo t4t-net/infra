@@ -57,6 +57,12 @@ data "aws_iam_policy_document" "role_kms" {
       "kms:DescribeKey",
     ]
     resources = [aws_kms_key.this.arn]
+
+    condition {
+      test     = "IpAddress"
+      variable = "aws:SourceIp"
+      values   = local.openbao_source_ips
+    }
   }
 }
 

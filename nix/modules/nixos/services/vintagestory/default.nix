@@ -488,6 +488,9 @@ in
           Socket = {
             ListenFIFO = "/run/vintagestory.stdin";
             Service = "vintagestory.service";
+            SocketMode = "0660";
+            SocketUser = "vintagestory";
+            SocketGroup = "vintagestory";
           };
         };
 

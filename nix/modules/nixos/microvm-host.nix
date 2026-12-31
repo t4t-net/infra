@@ -67,12 +67,6 @@ let
           group = "root";
         }
         {
-          path = /var/lib/systemd/coredump;
-          mode = "0755";
-          owner = "root";
-          group = "root";
-        }
-        {
           path = /var/lib/systemd/timers;
           mode = "0755";
           owner = "root";

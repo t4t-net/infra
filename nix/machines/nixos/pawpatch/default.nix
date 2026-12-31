@@ -93,14 +93,13 @@
               e2d = true;
               d2t = true;
               fk = 4;
-              chmod_f = "755";
+              chmod_f = "644";
               chmod_d = "755";
             };
           };
           "/vintagestory" = {
             path = "/var/lib/vintagestory";
             access = {
-              r = "*";
               rwmd = [
                 "me@ellie.fm"
                 "chloeshfr@gmail.com"
@@ -111,7 +110,7 @@
               d2t = true;
               fk = 4;
               gid = config.users.groups.vintagestory.gid;
-              chmod_f = "775";
+              chmod_f = "664";
               chmod_d = "775";
             };
           };

@@ -14,7 +14,7 @@ let
   secretOpts = {
     owner = config.users.users."restic".name;
     group = config.users.users."restic".group;
-    mode = "0440";
+    mode = "0400";
   };
 
   sshKeyOpts = {
@@ -33,10 +33,8 @@ let
 
   secretPath = name: config.rv32ima.secrets.templates.${name}.path;
 
-  # ssh-keyscan fm2606.rsync.net
+  # ssh-keyscan fm2606.rsync.net (ed25519 only; legacy P-256/RSA keys dropped)
   knownHosts = pkgs.writeText "rsync.net-known_hosts" ''
-    fm2606.rsync.net ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBNKxjzXzYdLwYoXcT/lRlxNzfHdGkr0pZDLk1tiPvLnbec1st3UjYq8HgYE1c/ko0VqINCR1uarlObpKpmazVHc=
-    fm2606.rsync.net ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDOwRjdiftdinM0M8PNWnqU5Xbm8jTsljoTC6sHRoZ49UEm5C+gN3xnG9oTLoQJIwXjtMvTApjayuwuOQ7Sfu6S0FUuPos6fl7gigPRKqHjqkyLGTFXQ+2cZdYzDPnO1irEfvlfJB7tF92T7L3Lomun1WZBqXh0HB0P7ymCre75LAVpviVy4LP3S+SOwa5dYjFwTvUmwd7rw+f332/ojPDueuaSGFMfD0b6F8HWPUBbhkaS3f/b1dWqp35FS0AHkHWG38AY9TA9UXz3K762UE+HvVi6hj2ORO1+YoCjjXiWWDmCsTpbYBtyt6dVcfT639AVTkD1fqfq3n654VzYQ/Xr
     fm2606.rsync.net ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINdUkGe6kKn5ssz4WRZKjcws0InbQqZayenzk9obmP1z
   '';
 
@@ -54,6 +52,8 @@ let
         -o IdentitiesOnly=yes \
         -o StrictHostKeyChecking=yes \
         -o UserKnownHostsFile=${knownHosts} \
+        -o GlobalKnownHostsFile=/dev/null \
+        -o HostKeyAlgorithms=ssh-ed25519 \
         -o ServerAliveInterval=60 \
         -o ServerAliveCountMax=3 \
         ${lib.escapeShellArg "${cfg.remoteUser}@${cfg.remoteHost}"} \
@@ -285,6 +285,12 @@ in
         "var/lib/systemd/coredump"
         "var/lib/plex/Plex Media Server/Cache"
         "var/lib/openbao-agent"
+        "etc/ssh"
+        "etc/nix"
+        "var/lib/certd"
+        "var/lib/tailscale"
+        "var/lib/sbctl"
+        "microvms"
       ];
       description = "paths relative to /persist to leave out";
     };
@@ -346,6 +352,14 @@ in
           lib.nameValuePair "restic-backups-${name}.service" {
             # restic runs as an unprivileged user while backing up files owned by other service users
             caps.Service.AmbientCapabilities = [ "CAP_DAC_READ_SEARCH" ];
+            # never let restic read live host identity keys or shadow even with CAP_DAC_READ_SEARCH
+            # (leave /var/lib/openbao-agent accessible since restic's own password/sshKey live under it)
+            protect.Service.InaccessiblePaths = [
+              "-/etc/shadow"
+              "-/var/lib/certd"
+              "-/var/lib/sbctl"
+              "-/var/lib/tailscale"
+            ];
             metrics.Service.ExecStartPost = "+${mkResticMetrics name}";
           }
         ) cfg.directories;

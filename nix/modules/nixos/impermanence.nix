@@ -54,12 +54,6 @@
           group = "root";
         }
         {
-          path = /var/lib/systemd/coredump;
-          mode = "0644";
-          owner = "root";
-          group = "root";
-        }
-        {
           path = /var/lib/systemd/timers;
           mode = "0644";
           owner = "root";
@@ -68,7 +62,7 @@
       ]
       ++ lib.lists.optional (config.services.tailscale.enable) {
         path = /var/lib/tailscale;
-        mode = "0644";
+        mode = "0700";
         owner = "root";
         group = "root";
       };
@@ -101,7 +95,7 @@
 
       systemd.tmpfiles.rules = lib.lists.flatten (
         [
-          "d /persist/etc/ssh 0644 root root"
+          "d /persist/etc/ssh 0755 root root"
           "d /persist/etc/nix 0755 root root"
         ]
         ++ (builtins.map (

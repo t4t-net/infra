@@ -1,6 +1,7 @@
 {
   inputs,
   config,
+  lib,
   pkgs,
   self,
   ...
@@ -28,13 +29,11 @@
       tags = [
         "tag:auto-deploy"
         "tag:infra"
-        "tag:nix-builder"
       ];
       policy = {
         tagOwners = {
           "tag:auto-deploy" = [ "autogroup:admin" ];
           "tag:infra" = [ "autogroup:admin" ];
-          "tag:nix-builder" = [ "autogroup:admin" ];
           "tag:zoomies" = [ "autogroup:admin" ];
         };
         grants = [
@@ -56,6 +55,9 @@
     # builds all run locally under nix-daemon.service; throttle before oom. zoomies signs whatever
     # gets built here w th key th whole fleet trusts, so no remote buildMachines go on this box
     systemd.services.nix-daemon.serviceConfig.MemoryHigh = "48G";
+
+    # rex's ssh:// transport reaches psychoboost's rex server over an ssh streamlocal forward
+    services.openssh.settings.AllowStreamLocalForwarding = lib.mkForce true;
 
     rv32ima.secrets.templates."nix/github-access-token" = {
       contents = ''{{- with secret "kv/data/${config.networking.fqdn}/nix" -}}{{ .Data.data.github_access_token }}{{- end -}}'';

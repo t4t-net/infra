@@ -18,6 +18,8 @@
 
   config = {
     rv32ima.profiles.bareMetal.enable = true;
+    # infohazard builds x86_64-linux via peer2peer; remote builders stay off everywhere else
+    rv32ima.machine.remote-builder.enable = true;
 
     rv32ima.machine.bootstrapper = {
       enable = true;
@@ -187,7 +189,9 @@
 
     rv32ima.secrets.templates."msmtp/password" = {
       contents = ''{{- with secret "kv/data/${config.networking.fqdn}/msmtp" -}}{{ .Data.data.password }}{{- end -}}'';
-      mode = "0444";
+      # sendmailSetuidWrapper is installed root:root without setuid/setgid, so only root
+      # callers can read this; root always can, other local users never should.
+      mode = "0400";
     };
 
     services.mail.sendmailSetuidWrapper.enable = true;

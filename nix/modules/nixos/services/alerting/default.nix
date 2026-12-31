@@ -190,7 +190,10 @@ in
                   pkgs.curl
                 ];
                 text = ''
-                  systemctl is-active --quiet victoriametrics.service vmalert-main.service alertmanager.service
+                  systemctl is-active --quiet victoriametrics.service vmalert-main.service alertmanager.service${
+                    lib.optionalString config.rv32ima.services.victoriaLogs.enable
+                      " victorialogs.service vmalert-logs.service vmauth-vlogs-ingest.service"
+                  }
                   url=$(<${heartbeatFile})
                   curl -fsS --max-time 10 "$url" >/dev/null
                 '';

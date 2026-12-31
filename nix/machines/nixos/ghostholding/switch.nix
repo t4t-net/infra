@@ -18,7 +18,6 @@ let
   vlans = {
     pub = {
       id = 100;
-      trusted = true;
       ipv4 = "23.190.72.1/24";
       ipv6 = "2620:C2:2000::1/64";
       dhcp4Range = "23.190.72.2,23.190.72.253,255.255.255.0,24h";
@@ -300,9 +299,16 @@ assert lib.assertMsg (
         };
       };
 
-    networking.firewall.trustedInterfaces = map vlanIface (
-      lib.filter (v: v.trusted or false) (lib.attrValues vlans)
-    );
+    networking.firewall.interfaces.vlan100 = {
+      allowedUDPPorts = [
+        53
+        67
+        68
+        69
+        547
+      ];
+      allowedTCPPorts = [ 53 ];
+    };
 
     services.atftpd = {
       enable = true;
@@ -319,6 +325,7 @@ assert lib.assertMsg (
       settings = {
         domain = "sea.t4t.net";
         interface = map vlanIface (lib.attrValues vlans);
+        bind-dynamic = true;
         expand-hosts = true;
         enable-ra = true;
         dhcp-authoritative = true;
@@ -348,8 +355,5 @@ assert lib.assertMsg (
         dhcp-host = allDhcpHosts;
       };
     };
-
-    # Expose dnsmasq to the world. This is probably safe.
-    networking.firewall.allowedUDPPorts = [ 53 ];
   };
 }

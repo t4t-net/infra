@@ -34,10 +34,11 @@ in
         listener.default = {
           type = "tcp";
           address = "0.0.0.0:443";
-          cluster_address = "0.0.0.0:8201";
+          cluster_address = "127.0.0.1:8201";
           tls_cert_file = certCfg.certFile;
           tls_key_file = certCfg.keyFile;
           tls_client_ca_file = "${rootCA}";
+          tls_min_version = "tls13";
         };
 
         seal.awskms = {

@@ -15,7 +15,7 @@ let
         ;;
       *)
         echo "Access only allowed for using the nix remote builder" 1>&2
-        exit
+        exit 1
     esac
   '';
 in
@@ -34,15 +34,13 @@ in
       # use nix-store for hydra which doesn't support ssh-ng
       ''restrict,command="${nix-ssh-wrapper}" ${config.rv32ima.machine.remote-builder.key}''
     ];
-    users.users.nix.openssh.authorizedPrincipals = [
-      "ellie"
-      "me@ellie.fm"
-    ];
 
     nix.settings.trusted-users = [ "nix" ];
 
     users.users.nix = {
-      isNormalUser = true;
+      isSystemUser = true;
+      # isSystemUser defaults to nologin, which breaks sshd forced commands
+      shell = pkgs.bashInteractive;
       group = "nix";
       home = "/var/lib/nix";
       createHome = true;

@@ -163,6 +163,9 @@ func (c *Config) ApplyDefaultsAndValidate() error {
 		if c.X509.HTTP01ListenAddr == "" {
 			c.X509.HTTP01ListenAddr = ":80"
 		}
+		if strings.HasPrefix(c.X509.HTTP01ListenAddr, "unix:") && strings.TrimPrefix(c.X509.HTTP01ListenAddr, "unix:") == "" {
+			return fmt.Errorf("x509.http01_listen_addr unix socket path is empty")
+		}
 		// !(frac > 0 && frac < 1) also catches NaN.
 		if !(c.X509.RenewBeforeFrac > 0 && c.X509.RenewBeforeFrac < 1) {
 			c.X509.RenewBeforeFrac = 1.0 / 3.0

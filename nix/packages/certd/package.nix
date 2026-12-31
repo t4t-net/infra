@@ -1,7 +1,7 @@
 {
   lib,
   buildGoModule,
-  step-ca,
+  unstable,
 }:
 # unified machine X.509 (ACME HTTP-01) and SSH host certificate (x5c + sshpop) daemon
 buildGoModule {
@@ -22,7 +22,7 @@ buildGoModule {
   env.CGO_ENABLED = 0;
 
   nativeCheckInputs = [
-    step-ca
+    unstable.step-ca
   ];
 
   ldflags = [

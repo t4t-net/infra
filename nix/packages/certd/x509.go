@@ -360,7 +360,7 @@ func (m *X509Manager) obtainViaACME(ctx context.Context) ([]*x509.Certificate, c
 		return nil, nil, fmt.Errorf("wait for ACME order ready: %w", err)
 	}
 
-	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	leafKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return nil, nil, fmt.Errorf("generate leaf ECDSA key: %w", err)
 	}
@@ -412,7 +412,7 @@ func (m *X509Manager) loadOrCreateAccountKey() (crypto.Signer, error) {
 		return nil, fmt.Errorf("read ACME account key %q: %w", path, err)
 	}
 
-	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	k, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("generate ACME account key: %w", err)
 	}

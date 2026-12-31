@@ -2,11 +2,18 @@ package main
 
 import (
 	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/mldsa"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -312,6 +319,326 @@ func TestRealStepCA_X5CAndSSHPOP(t *testing.T) {
 		t.Fatal("expected step-ca x5c-ssh.tpl to reject unauthorized principal, but it succeeded")
 	} else {
 		t.Logf("unauthorized principal properly rejected: %v", err)
+	}
+}
+
+// TestRealStepCA_MLDSA87_X5CAndSSHPOP exercises our PQC target topology against a real
+// step-ca 0.31+ process: ML-DSA-87 Root CA + ML-DSA-87 Intermediate CA, TLS 1.3 only,
+// ECDSA P-384 leaf cert (for x5c ES384 JWS compatibility), and ECDSA P-384 SSH Host CA.
+func TestRealStepCA_MLDSA87_X5CAndSSHPOP(t *testing.T) {
+	stepCABin, err := exec.LookPath("step-ca")
+	if err != nil {
+		t.Skip("step-ca not in PATH; skipping real step-ca ML-DSA-87 integration test")
+	}
+
+	now := time.Now().UTC()
+	dir := t.TempDir()
+
+	rootKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "test-mldsa87-root-ca"},
+		NotBefore:             now.Add(-24 * time.Hour),
+		NotAfter:              now.Add(10 * 365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	rootDER, err := x509.CreateCertificate(rand.Reader, rootTmpl, rootTmpl, rootKey.Public(), rootKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootCert, err := x509.ParseCertificate(rootDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	interKey, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		t.Fatal(err)
+	}
+	interTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(2),
+		Subject:               pkix.Name{CommonName: "test-mldsa87-intermediate-ca"},
+		NotBefore:             now.Add(-24 * time.Hour),
+		NotAfter:              now.Add(5 * 365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	interDER, err := x509.CreateCertificate(rand.Reader, interTmpl, rootCert, interKey.Public(), rootKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	interCert, err := x509.ParseCertificate(interDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sshHostCAKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshHostCASigner, err := ssh.NewSignerFromKey(sshHostCAKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshHostCAPub := sshHostCASigner.PublicKey()
+
+	rootPath := filepath.Join(dir, "root_ca.crt")
+	interPath := filepath.Join(dir, "intermediate_ca.crt")
+	interKeyPath := filepath.Join(dir, "intermediate_ca_key")
+	sshHostCAKeyPath := filepath.Join(dir, "ssh_host_ca_key")
+	sshHostCAPubPath := filepath.Join(dir, "ssh_host_ca_key.pub")
+	sshUserCAKeyPath := filepath.Join(dir, "ssh_user_ca_key")
+
+	rootPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: rootCert.Raw})
+	interPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: interCert.Raw})
+	interKeyDER, err := x509.MarshalPKCS8PrivateKey(interKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	interKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: interKeyDER})
+
+	sshHostPEMBlock, err := ssh.MarshalPrivateKey(crypto.PrivateKey(sshHostCAKey), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshHostKeyPEM := pem.EncodeToMemory(sshHostPEMBlock)
+
+	writeFile := func(p string, b []byte, mode os.FileMode) {
+		t.Helper()
+		if err := os.WriteFile(p, b, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(rootPath, rootPEM, 0o644)
+	writeFile(interPath, interPEM, 0o644)
+	writeFile(interKeyPath, interKeyPEM, 0o600)
+	writeFile(sshHostCAKeyPath, sshHostKeyPEM, 0o600)
+	writeFile(sshHostCAPubPath, ssh.MarshalAuthorizedKey(sshHostCAPub), 0o644)
+	writeFile(sshUserCAKeyPath, sshHostKeyPEM, 0o600)
+
+	x5cX509Tpl := filepath.Join(dir, "x5c-x509.tpl")
+	writeFile(x5cX509Tpl, []byte(`{{- fail "unauthorized: x5c only signs ssh host certificates" -}}`), 0o644)
+
+	x5cSSHTpl := filepath.Join(dir, "x5c-ssh.tpl")
+	writeFile(x5cSSHTpl, []byte(`{{- if ne .Type "host" -}}
+{{- fail "unauthorized: x5c only signs ssh host certificates" -}}
+{{- end -}}
+{{- $allowed := list -}}
+{{- range .AuthorizationCrt.DNSNames -}}
+{{- if not (contains "*" .) -}}
+{{- $allowed = append $allowed . -}}
+{{- $allowed = append $allowed (first (splitList "." .)) -}}
+{{- end -}}
+{{- end -}}
+{{- range .Principals -}}
+{{- if not (has . $allowed) -}}
+{{- fail "unauthorized: ssh principal isnt on th x5c leaf" -}}
+{{- end -}}
+{{- end -}}
+{
+  "type": {{ toJson .Type }},
+  "keyId": {{ toJson .KeyID }},
+  "principals": {{ toJson .Principals }},
+  "extensions": {{ toJson .Extensions }},
+  "criticalOptions": {{ toJson .CriticalOptions }}
+}`), 0o644)
+
+	sshTpl := filepath.Join(dir, "ssh.tpl")
+	writeFile(sshTpl, []byte(`{
+  "type": {{ toJson .Type }},
+  "keyId": {{ toJson .KeyID }},
+  "principals": {{ toJson .Principals }},
+  "extensions": {{ toJson .Extensions }},
+  "criticalOptions": {{ toJson .CriticalOptions }}
+}`), 0o644)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	rootsB64 := base64.StdEncoding.EncodeToString(append(append([]byte{}, rootPEM...), interPEM...))
+	caCfg := map[string]any{
+		"root":     rootPath,
+		"crt":      interPath,
+		"key":      interKeyPath,
+		"address":  addr,
+		"dnsNames": []string{"127.0.0.1", "localhost"},
+		"logger":   map[string]any{"format": "text"},
+		"tls": map[string]any{
+			"minVersion":    1.3,
+			"maxVersion":    1.3,
+			"renegotiation": false,
+		},
+		"db": map[string]any{
+			"type":       "badgerv2",
+			"dataSource": filepath.Join(dir, "db"),
+		},
+		"ssh": map[string]any{
+			"hostKey": sshHostCAKeyPath,
+			"userKey": sshUserCAKeyPath,
+		},
+		"authority": map[string]any{
+			"provisioners": []any{
+				map[string]any{
+					"type": "SSHPOP",
+					"name": "sshpop",
+					"claims": map[string]any{
+						"enableSSHCA": true,
+					},
+					"options": map[string]any{
+						"ssh": map[string]any{"templateFile": sshTpl},
+					},
+				},
+				map[string]any{
+					"type":  "X5C",
+					"name":  "x5c",
+					"roots": rootsB64,
+					"claims": map[string]any{
+						"maxTLSCertDuration":     "8h",
+						"defaultTLSCertDuration": "2h",
+						"disableRenewal":         true,
+						"enableSSHCA":            true,
+					},
+					"options": map[string]any{
+						"x509": map[string]any{"templateFile": x5cX509Tpl},
+						"ssh":  map[string]any{"templateFile": x5cSSHTpl},
+					},
+				},
+			},
+		},
+	}
+	caCfgBytes, err := json.MarshalIndent(caCfg, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	caCfgPath := filepath.Join(dir, "ca.json")
+	writeFile(caCfgPath, caCfgBytes, 0o600)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, stepCABin, caCfgPath)
+	logs := &safeBuffer{}
+	cmd.Stdout = logs
+	cmd.Stderr = logs
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start ML-DSA-87 step-ca: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+
+	rootPool := x509.NewCertPool()
+	rootPool.AddCert(rootCert)
+	httpClient := &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				RootCAs:    rootPool,
+				MinVersion: tls.VersionTLS13,
+			},
+		},
+	}
+
+	caURL := "https://" + addr
+	ready := false
+	for range 50 {
+		resp, err := httpClient.Get(caURL + "/health")
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				ready = true
+				break
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !ready {
+		t.Fatalf("ML-DSA-87 step-ca never became healthy; logs:\n%s", logs.String())
+	}
+
+	// Issue a P-384 leaf cert signed by the ML-DSA-87 Intermediate CA
+	leafKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leafTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(100),
+		Subject:      pkix.Name{CommonName: "pqcbox.sea.t4t.net"},
+		DNSNames:     []string{"pqcbox.sea.t4t.net", "pqcbox.tail09d5b.ts.net"},
+		NotBefore:    now.Add(-time.Minute),
+		NotAfter:     now.Add(90 * 24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+	}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, interCert, &leafKey.PublicKey, interKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leafCert, err := x509.ParseCertificate(leafDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leafCert.SignatureAlgorithm != x509.MLDSA87 {
+		t.Fatalf("expected ML-DSA-87 signature on leaf cert, got %v", leafCert.SignatureAlgorithm)
+	}
+	leafChain := []*x509.Certificate{leafCert, interCert}
+
+	hostKeyPath, hostPubPath, _, _ := writeTestHostSSHKey(t, dir)
+	stepClient, err := NewStepCAClient(caURL, httpClient, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	principals := []string{"pqcbox.sea.t4t.net", "pqcbox", "pqcbox.tail09d5b.ts.net"}
+	sshCfg := &SSHConfig{
+		HostKeyPath:       hostKeyPath,
+		HostPubKeyPath:    hostPubPath,
+		CertPath:          hostKeyPath + "-cert.pub",
+		HostCAPubPath:     sshHostCAPubPath,
+		KeyID:             "pqcbox.sea.t4t.net",
+		Principals:        principals,
+		X5CProvisioner:    "x5c",
+		SSHPOPProvisioner: "sshpop",
+		RenewBeforeFrac:   1.0 / 3.0,
+	}
+	sshMgr, err := NewSSHManager(sshCfg, stepClient, nil, quietLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	st1, changed, err := sshMgr.Reconcile(ctx, &X509State{Chain: leafChain, Leaf: leafCert, PrivateKey: leafKey})
+	if err != nil || !changed || st1 == nil {
+		t.Fatalf("ML-DSA-87 CA + P-384 leaf x5c bootstrap failed: changed=%v err=%v\nstep-ca logs:\n%s", changed, err, logs.String())
+	}
+	if st1.Cert.SignatureKey.Type() != ssh.KeyAlgoECDSA384 {
+		t.Fatalf("expected P-384 SSH host CA signature key, got %s", st1.Cert.SignatureKey.Type())
+	}
+
+	hostKey, err := sshMgr.readHostPrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stepClient.RenewSSHWithPOP(ctx, st1.Cert, hostKey, "sshpop"); err != nil {
+		t.Fatalf("ML-DSA-87 step-ca sshpop renew failed: %v\nstep-ca logs:\n%s", err, logs.String())
+	}
+
+	hostPub, err := sshMgr.readHostPublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stepClient.SignSSHWithX5C(ctx, leafChain, leafKey, hostPub, "x5c", "pqcbox.sea.t4t.net", []string{"otherbox.sea.t4t.net"}); err == nil {
+		t.Fatal("expected ML-DSA-87 step-ca x5c-ssh.tpl to reject unauthorized principal")
 	}
 }
 

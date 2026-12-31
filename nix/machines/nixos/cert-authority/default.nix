@@ -31,13 +31,14 @@
           "tag:infra" = [ "autogroup:admin" ];
         };
         grants = [
-          # CA only needs port 80 on certd hosts (infra + nix-builder microVM)
+          # CA only needs port 80 on certd hosts (infra + microVM workloads)
           # to complete ACME HTTP-01 challenges
           {
             src = [ "tag:ca" ];
             dst = [
               "tag:infra"
               "tag:nix-builder"
+              "tag:microvm"
             ];
             ip = [ "tcp:80" ];
           }

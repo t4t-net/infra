@@ -37,7 +37,7 @@
         mem = 512;
         modules = [
           {
-            rv32ima.machine.tailscale.tags = [ "tag:infra" ];
+            rv32ima.machine.tailscale.tags = [ "tag:microvm" ];
           }
         ];
       };
@@ -64,6 +64,7 @@
           "tag:auto-deploy" = [ "autogroup:admin" ];
           "tag:infra" = [ "autogroup:admin" ];
           "tag:media-services" = [ "autogroup:admin" ];
+          "tag:microvm" = [ "autogroup:admin" ];
           "tag:nix-builder" = [ "autogroup:admin" ];
           "tag:nocturne" = [ "autogroup:admin" ];
           "tag:pod4" = [ "autogroup:admin" ];
@@ -96,6 +97,17 @@
         tests = [
           {
             src = "tag:nix-builder";
+            deny = [
+              "tag:bao:443"
+              "tag:bao:8201"
+              "tag:infra:22"
+              "tag:monitoring:22"
+              "tag:monitoring:9427"
+              "tag:idp:443"
+            ];
+          }
+          {
+            src = "tag:microvm";
             deny = [
               "tag:bao:443"
               "tag:bao:8201"

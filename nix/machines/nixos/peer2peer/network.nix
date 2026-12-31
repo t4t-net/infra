@@ -2,8 +2,17 @@
   config,
   lib,
   pkgs,
+  self,
   ...
 }:
+let
+  peerVms = self.lib.vars.microvms.vmsForHost "peer2peer";
+  # host itself stays untagged on the pub VLAN (100); every other VM VLAN is trunked to the switch
+  pubVlanId = self.lib.vars.microvms.vlanIds.pub;
+  vmTrunkVlans = lib.unique (
+    lib.filter (id: id != pubVlanId) (map (v: v.vlanId) (builtins.attrValues peerVms))
+  );
+in
 {
   networking.useDHCP = lib.mkDefault false;
   networking.useNetworkd = true;
@@ -28,16 +37,6 @@
     '')
   ];
 
-  systemd.network.networks."01-vpro-oob-ethernet" = {
-    enable = true;
-    matchConfig.PermanentMACAddress = "38:05:25:38:07:AE";
-    DHCP = "yes";
-    dhcpV4Config = {
-      UseRoutes = false;
-      UseDNS = false;
-    };
-  };
-
   systemd.network.netdevs."bond0".netdevConfig = {
     Kind = "bond";
     Name = "bond0";
@@ -51,53 +50,121 @@
     MIIMonitorSec = "100ms";
   };
 
-  # eno1np0 (PCI 0000:02:00.0, switchdev primary) must be enslaved before eno2np1 so ice_lag
-  # designates it as lag->primary.
-  systemd.network.networks."10-bond0-eno1np0" = {
-    matchConfig.Name = "eno1np0";
-    networkConfig.Bond = "bond0";
-  };
-
-  systemd.network.networks."20-bond0-eno2np1" = {
-    matchConfig.Name = "eno2np1";
-    networkConfig.Bond = "bond0";
-  };
-
   # Switchdev bridge offloading FDB entries between bond0 (A/A VF LAG) and VF representors (eno1r*).
-  systemd.network.netdevs."br0".netdevConfig = {
-    Kind = "bridge";
-    Name = "br0";
-    MACAddress = "38:05:25:37:2b:d0";
-  };
-
-  systemd.network.networks."30-bond0" = {
-    matchConfig.Name = "bond0";
-    networkConfig = {
-      Bridge = "br0";
-      LinkLocalAddressing = "no";
+  # VLAN-aware: bond0 carries the pub VLAN untagged (PVID 100, matching ghostholding's native VLAN)
+  # plus tagged VM VLANs; each active VF representor gets its own VM's PVID.
+  systemd.network.netdevs."br0" = {
+    netdevConfig = {
+      Kind = "bridge";
+      Name = "br0";
+      MACAddress = "38:05:25:37:2b:d0";
     };
-    linkConfig.RequiredForOnline = "carrier";
+    bridgeConfig.VLANFiltering = true;
   };
 
-  systemd.network.networks."35-br0-vf-reprs" = {
-    matchConfig.Name = "eno1r*";
-    networkConfig = {
-      Bridge = "br0";
-      LinkLocalAddressing = "no";
-    };
-    linkConfig.RequiredForOnline = "no";
-  };
-
-  systemd.network.networks."40-br0" = {
-    matchConfig.Name = "br0";
-
-    networkConfig = {
-      DHCP = true;
-      IPv6AcceptRA = true;
+  systemd.network.networks = {
+    "01-vpro-oob-ethernet" = {
+      enable = true;
+      matchConfig.PermanentMACAddress = "38:05:25:38:07:AE";
+      DHCP = "yes";
+      dhcpV4Config = {
+        UseRoutes = false;
+        UseDNS = false;
+      };
     };
 
-    dhcpV6Config.WithoutRA = "solicit";
-  };
+    # eno1np0 (PCI 0000:02:00.0, switchdev primary) must be enslaved before eno2np1 so ice_lag
+    # designates it as lag->primary.
+    "10-bond0-eno1np0" = {
+      matchConfig.Name = "eno1np0";
+      networkConfig.Bond = "bond0";
+    };
+
+    "20-bond0-eno2np1" = {
+      matchConfig.Name = "eno2np1";
+      networkConfig.Bond = "bond0";
+    };
+
+    "30-bond0" = {
+      matchConfig.Name = "bond0";
+      networkConfig = {
+        Bridge = "br0";
+        LinkLocalAddressing = "no";
+      };
+      linkConfig.RequiredForOnline = "carrier";
+      bridgeVLANs = [
+        {
+          VLAN = pubVlanId;
+          PVID = pubVlanId;
+          EgressUntagged = pubVlanId;
+        }
+      ]
+      ++ map (id: { VLAN = id; }) vmTrunkVlans;
+    };
+
+    "40-br0" = {
+      matchConfig.Name = "br0";
+
+      networkConfig = {
+        DHCP = true;
+        IPv6AcceptRA = true;
+      };
+
+      dhcpV6Config.WithoutRA = "solicit";
+
+      bridgeVLANs = [
+        {
+          VLAN = pubVlanId;
+          PVID = pubVlanId;
+          EgressUntagged = pubVlanId;
+        }
+      ];
+    };
+
+    "home-wg" = {
+      matchConfig.Name = "home-wg";
+
+      networkConfig.Tunnel = "home-sit";
+
+      address = [
+        "10.100.0.1/32"
+      ];
+    };
+
+    "home-sit" = {
+      matchConfig.Name = "home-sit";
+
+      linkConfig = {
+        MTUBytes = 1400;
+      };
+
+      routes = [
+        {
+          Destination = "2620:c2:2000:1::/64";
+        }
+      ];
+    };
+
+    "wg-iris".matchConfig.Name = "wg-iris";
+  }
+  // lib.mapAttrs' (
+    _: vm:
+    lib.nameValuePair "35-br0-vf-${vm.name}" {
+      matchConfig.Name = "eno1r${toString vm.vfIndex}";
+      networkConfig = {
+        Bridge = "br0";
+        LinkLocalAddressing = "no";
+      };
+      linkConfig.RequiredForOnline = "no";
+      bridgeVLANs = [
+        {
+          VLAN = vm.vlanId;
+          PVID = vm.vlanId;
+          EgressUntagged = vm.vlanId;
+        }
+      ];
+    }
+  ) peerVms;
 
   systemd.network.netdevs."home-wg" = {
     netdevConfig = {
@@ -124,16 +191,6 @@
     51821
   ];
 
-  systemd.network.networks."home-wg" = {
-    matchConfig.Name = "home-wg";
-
-    networkConfig.Tunnel = "home-sit";
-
-    address = [
-      "10.100.0.1/32"
-    ];
-  };
-
   boot.kernelModules = [
     "sit"
   ];
@@ -149,20 +206,6 @@
       Remote = "10.100.0.2";
       TTL = 255;
     };
-  };
-
-  systemd.network.networks."home-sit" = {
-    matchConfig.Name = "home-sit";
-
-    linkConfig = {
-      MTUBytes = 1400;
-    };
-
-    routes = [
-      {
-        Destination = "2620:c2:2000:1::/64";
-      }
-    ];
   };
 
   # iris's way onto AS395388: ghostholding routes her addresses here nd they go down this tunnel.
@@ -200,8 +243,6 @@
       }
     ];
   };
-
-  systemd.network.networks."wg-iris".matchConfig.Name = "wg-iris";
 
   systemd-nix =
     { systemd, ... }:

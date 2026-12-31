@@ -24,9 +24,6 @@ in
         # home-manager/common.nix owns ~/.ssh/config (out-of-store symlink 2 dotfiles), so hm's
         # programs.ssh cant, nd th xterm-rex fallback goes in /etc/ssh/ssh_config below instead
         programs.rex.sshGuard = false;
-        home.packages = [ pkgs.rv32ima.rex-inbox ];
-        home.file.".config/rex/init.lua".source =
-          config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.dotfiles/rex/init.lua";
       };
 
     # without lingering th user service stops at logout nd takes every session w it

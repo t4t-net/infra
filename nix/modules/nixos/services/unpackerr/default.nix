@@ -282,7 +282,8 @@
         '';
       in
       {
-        image = "docker.io/golift/unpackerr:latest";
+        # latest
+        image = "docker.io/golift/unpackerr@sha256:47eadf047bafaa7a7033a667673b75aec9926ea07c2fa786294a3a244ccae11f";
         autoStart = true;
         environmentFiles = [
           config.rv32ima.secrets.templates."unpackerr/environment".path
@@ -290,6 +291,13 @@
         volumes = [
           "/media:/media"
           "${cfg}/config:/config:ro"
+        ];
+        extraOptions = [
+          "--cap-drop=ALL"
+          # unpackerr extracts/moves files inside qbittorrent's 0775 group-writable tree while
+          # running as root, so it still needs DAC_OVERRIDE to bypass non-owner perms.
+          "--cap-add=DAC_OVERRIDE"
+          "--security-opt=no-new-privileges:true"
         ];
       };
     networking.firewall.interfaces."podman0".allowedTCPPorts = [

@@ -6,7 +6,6 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/rsa"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -64,13 +63,6 @@ func signCompactJWS(signer crypto.Signer, extraHeaders map[string]any, payload a
 		sig = ed25519.Sign(k, []byte(signingInput))
 	case *ed25519.PrivateKey:
 		sig = ed25519.Sign(*k, []byte(signingInput))
-	case *rsa.PrivateKey:
-		h := hashAlg.New()
-		h.Write([]byte(signingInput))
-		sig, err = rsa.SignPKCS1v15(rand.Reader, k, hashAlg, h.Sum(nil))
-		if err != nil {
-			return "", fmt.Errorf("rsa sign jws: %w", err)
-		}
 	default:
 		return "", fmt.Errorf("unsupported JWS signer type %T", signer)
 	}
@@ -86,14 +78,12 @@ func jwsAlgorithmFor(signer crypto.Signer) (alg string, hashAlg crypto.Hash, ecS
 			return "", 0, 0, fmt.Errorf("ECDSA private key or curve is nil")
 		}
 		switch k.Curve {
-		case elliptic.P256():
-			return "ES256", crypto.SHA256, 32, nil
 		case elliptic.P384():
 			return "ES384", crypto.SHA384, 48, nil
 		case elliptic.P521():
 			return "ES512", crypto.SHA512, 66, nil
 		default:
-			return "", 0, 0, fmt.Errorf("unsupported ECDSA curve %s", k.Curve.Params().Name)
+			return "", 0, 0, fmt.Errorf("unsupported ECDSA curve %s (only P-384/P-521 allowed)", k.Curve.Params().Name)
 		}
 	case ed25519.PrivateKey:
 		if len(k) != ed25519.PrivateKeySize {
@@ -105,13 +95,8 @@ func jwsAlgorithmFor(signer crypto.Signer) (alg string, hashAlg crypto.Hash, ecS
 			return "", 0, 0, fmt.Errorf("invalid *Ed25519 private key")
 		}
 		return "EdDSA", 0, 0, nil
-	case *rsa.PrivateKey:
-		if k == nil {
-			return "", 0, 0, fmt.Errorf("RSA private key is nil")
-		}
-		return "RS256", crypto.SHA256, 0, nil
 	default:
-		return "", 0, 0, fmt.Errorf("unsupported signer type %T", signer)
+		return "", 0, 0, fmt.Errorf("unsupported signer type %T (only ES384/ES512/EdDSA allowed)", signer)
 	}
 }
 

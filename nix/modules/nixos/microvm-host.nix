@@ -371,22 +371,28 @@ let
       };
     };
 
-  mkTsAuthKeyUnit =
+  tsAuthKeyBaseArgs =
     vmName:
     let
       guestTags = config.microvm.vms.${vmName}.config.config.rv32ima.machine.tailscale.tags;
       stateFile = "/persist/microvms/${vmName}/var/lib/tailscale/tailscaled.state";
       outFile = hostAuthKeyFile vmName;
-      baseArgs = [
-        (lib.getExe tsAutoAuth.package)
-        "--state-file=${stateFile}"
-        "--output=${outFile}"
-        "--oauth-env=${tsOauthEnvPath}"
-        "--tags=${lib.concatStringsSep "," guestTags}"
-        "--description=microvm-${hostName}-${vmName}"
-        "--tailnet=${tsAutoAuth.tailnet}"
-        "--expiry-seconds=${toString tsAutoAuth.expirySeconds}"
-      ];
+    in
+    [
+      (lib.getExe tsAutoAuth.package)
+      "--state-file=${stateFile}"
+      "--output=${outFile}"
+      "--oauth-env=${tsOauthEnvPath}"
+      "--tags=${lib.concatStringsSep "," guestTags}"
+      "--description=microvm-${hostName}-${vmName}"
+      "--tailnet=${tsAutoAuth.tailnet}"
+      "--expiry-seconds=${toString tsAutoAuth.expirySeconds}"
+    ];
+
+  mkTsAuthKeyUnit =
+    vmName:
+    let
+      baseArgs = tsAuthKeyBaseArgs vmName;
     in
     {
       systemd,
@@ -414,6 +420,37 @@ let
         RemainAfterExit = true;
         ExecStart = systemd.exec baseArgs;
         ExecStop = systemd.exec (baseArgs ++ [ "--cleanup" ]);
+      };
+    };
+
+  mkTsAuthKeyCleanupUnits =
+    vmName:
+    { systemd }:
+    {
+      "microvm-ts-authkey-cleanup-${vmName}.service" = {
+        Unit = {
+          Description = "Remove single-use Tailscale auth key for microVM '${vmName}' after enrollment";
+          ConditionPathExists = hostAuthKeyFile vmName;
+          PartOf = [ "microvm@${vmName}.service" ];
+          After = [ "microvm-ts-authkey-${vmName}.service" ];
+        };
+        Service = {
+          Type = "oneshot";
+          ExecStart = systemd.exec (tsAuthKeyBaseArgs vmName ++ [ "--cleanup-if-enrolled" ]);
+        };
+      };
+
+      "microvm-ts-authkey-cleanup-${vmName}.timer" = {
+        Unit = {
+          Description = "Periodically clean up Tailscale auth key for microVM '${vmName}' after enrollment";
+          PartOf = [ "microvm@${vmName}.service" ];
+        };
+        Timer = {
+          OnActiveSec = "30s";
+          OnUnitActiveSec = "1min";
+          AccuracySec = "5s";
+        };
+        Install.WantedBy = [ "microvm@${vmName}.service" ];
       };
     };
 in
@@ -636,7 +673,11 @@ in
             // (lib.mapAttrs' (
               vmName: _:
               lib.nameValuePair "microvm-ts-authkey-${vmName}.service" (mkTsAuthKeyUnit vmName { inherit systemd; })
-            ) (lib.filterAttrs (vmName: _: vmUsesAutoAuth vmName) cfg.vms));
+            ) (lib.filterAttrs (vmName: _: vmUsesAutoAuth vmName) cfg.vms))
+            // (lib.concatMapAttrs (
+              vmName: _:
+              lib.optionalAttrs (vmUsesAutoAuth vmName) (mkTsAuthKeyCleanupUnits vmName { inherit systemd; })
+            ) cfg.vms);
 
           dropIns = lib.concatMapAttrs (
             vmName: _:
@@ -655,6 +696,9 @@ in
                 ts-authkey.Unit = {
                   After = [ "microvm-ts-authkey-${vmName}.service" ];
                   Requires = [ "microvm-ts-authkey-${vmName}.service" ];
+                };
+                ts-authkey-cleanup.Unit = {
+                  Wants = [ "microvm-ts-authkey-cleanup-${vmName}.timer" ];
                 };
               };
             }

@@ -172,6 +172,43 @@ class TestMicrovmTsAuthkey(unittest.TestCase):
         self.assertFalse(out.exists())
         self.assertEqual(FakeTailscaleHandler.requests_seen, [])
 
+    def test_cleanup_if_enrolled_removes_stale_key_only_when_enrolled(self):
+        state = self.root / "tailscaled.state"
+        out = self.root / "creds" / "ts-authkey"
+        out.parent.mkdir(parents=True)
+        out.write_text("still-needed-key\n", encoding="utf-8")
+
+        # Not enrolled yet -> must leave the key in place (guest may still be reading it).
+        rc = mod.main(
+            [
+                "--state-file",
+                str(state),
+                "--output",
+                str(out),
+                "--cleanup-if-enrolled",
+            ]
+        )
+        self.assertEqual(rc, 0)
+        self.assertTrue(out.exists())
+        self.assertEqual(FakeTailscaleHandler.requests_seen, [])
+
+        state.write_text(
+            json.dumps({"_current-profile": "YWJj", "profile-abc": "e30="}),
+            encoding="utf-8",
+        )
+        rc = mod.main(
+            [
+                "--state-file",
+                str(state),
+                "--output",
+                str(out),
+                "--cleanup-if-enrolled",
+            ]
+        )
+        self.assertEqual(rc, 0)
+        self.assertFalse(out.exists())
+        self.assertEqual(FakeTailscaleHandler.requests_seen, [])
+
     def test_missing_oauth_env_exits_cleanly(self):
         state = self.root / "tailscaled.state"
         out = self.root / "creds" / "ts-authkey"

@@ -13,9 +13,14 @@
     };
 
     virtualisation.oci-containers.containers."tailscalesd" = {
-      image = "ghcr.io/cfunkhouser/tailscalesd:main";
+      # main
+      image = "ghcr.io/cfunkhouser/tailscalesd@sha256:173de0e9cbcacbd536e2b758e77a9a9097bec70ca2620bc725bf1682c4780653";
       hostname = "tailscalesd";
       ports = [ "127.0.0.1:9242:9242" ];
+      extraOptions = [
+        "--cap-drop=ALL"
+        "--security-opt=no-new-privileges:true"
+      ];
       environmentFiles = [
         config.rv32ima.secrets.templates."tailscalesd/environment".path
       ];

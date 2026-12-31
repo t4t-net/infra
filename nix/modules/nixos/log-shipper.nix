@@ -35,7 +35,13 @@ in
       # before VictoriaLogs sends its HTTP 200 response.
       settings.Upload = {
         URL = cfg.url;
-      } // lib.optionalAttrs (lib.hasPrefix "https://" cfg.url) {
+      }
+      // lib.optionalAttrs (lib.hasPrefix "https://" cfg.url) {
+        # systemd-journal-upload tries to load /etc/ssl/{private,certs}/journal-upload.pem for
+        # any https:// URL unless both ServerKeyFile and ServerCertificateFile are set to "-".
+        # Peer auth is handled via Tailscale WireGuard whois on vlogs-ingest-proxy.
+        ServerKeyFile = "-";
+        ServerCertificateFile = "-";
         # verify monitoring's leaf against the system trust bundle (contains root-ca-pqc.crt)
         TrustedCertificateFile = "/etc/ssl/certs/ca-certificates.crt";
       };

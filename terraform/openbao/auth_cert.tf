@@ -1,3 +1,6 @@
+# The fleet cert role (with allowed_common_names from NixOS host configs) is generated
+# into nix-generated.tf.json by terranix (see nix/lib/openbaoTerranix.nix).
+
 resource "vault_auth_backend" "cert" {
   type = "cert"
   path = "cert"
@@ -5,17 +8,6 @@ resource "vault_auth_backend" "cert" {
   lifecycle {
     prevent_destroy = true
   }
-}
-
-resource "vault_cert_auth_backend_role" "fleet" {
-  backend              = vault_auth_backend.cert.path
-  name                 = "fleet"
-  display_name         = "fleet"
-  certificate          = file(var.root_ca_cert_path)
-  allowed_common_names = var.fleet_allowed_common_names
-  token_policies       = [vault_policy.fleet_host.name]
-  token_ttl            = 3600
-  token_max_ttl        = 86400
 }
 
 resource "vault_cert_auth_backend_role" "secrets" {

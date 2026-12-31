@@ -35,7 +35,12 @@
       llamaCpp.enable = true;
       halogen.enable = true;
     };
+    # untrusted approle host: allowSharedSecrets defaults 2 false, so every secret stays
+    # under its own per-host prefix instead of kv/data/shared/*
     rv32ima.secrets.authMethod = "approle";
+    rv32ima.secrets.userPasswords.root.secretPath = "kv/data/${config.networking.fqdn}/users";
+    rv32ima.secrets.userPasswords.ellie.secretPath = "kv/data/${config.networking.fqdn}/users";
+    rv32ima.machine.hydraDeploy.discord.secretPath = "kv/data/${config.networking.fqdn}/hydra-deploy";
     rv32ima.machine.impermanence.extraPersistDirectories = [
       # vm definitions, nvram, networks nd th default image pool all live here
       {

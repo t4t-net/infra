@@ -1,3 +1,6 @@
+# Host AppRole policies (experimental-skin, iris) are generated from NixOS host configs
+# into nix-generated.tf.json by terranix (see nix/lib/openbaoTerranix.nix).
+
 resource "vault_policy" "admin" {
   name = "admin"
 
@@ -50,30 +53,6 @@ resource "vault_policy" "secrets" {
 
   policy = <<-EOT
     path "sys/storage/raft/snapshot" {
-      capabilities = ["read"]
-    }
-  EOT
-}
-
-resource "vault_policy" "experimental_skin" {
-  name = "experimental-skin"
-
-  policy = <<-EOT
-    path "kv/data/shared/*" {
-      capabilities = ["read"]
-    }
-    path "kv/data/experimental-skin.home.t4t.net/*" {
-      capabilities = ["read"]
-    }
-  EOT
-}
-
-resource "vault_policy" "iris" {
-  name = "iris"
-
-  # iris is untrusted and intentionally gets no access to kv/data/shared/*
-  policy = <<-EOT
-    path "kv/data/iris.sfo.t4t.net/*" {
       capabilities = ["read"]
     }
   EOT

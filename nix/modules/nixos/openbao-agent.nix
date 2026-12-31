@@ -27,6 +27,23 @@ let
     else
       secretsDir;
 
+  sharedPasswordViolations = lib.mapAttrsToList (
+    user: pw: "userPasswords.${user}.secretPath (${pw.secretPath})"
+  ) (lib.filterAttrs (_: pw: lib.hasPrefix "kv/data/shared/" pw.secretPath) cfg.userPasswords);
+
+  sharedTemplateViolations = lib.mapAttrsToList (
+    name: _: "templates.${name} (references kv/data/shared/*)"
+  ) (lib.filterAttrs (_: tmpl: lib.hasInfix "kv/data/shared/" tmpl.contents) cfg.templates);
+
+  sharedDiscordViolations = lib.optionals (
+    (config.rv32ima.machine.hydraDeploy.enable or false)
+    && (config.rv32ima.machine.hydraDeploy.discord.enable or false)
+    && (lib.hasPrefix "kv/data/shared/" config.rv32ima.machine.hydraDeploy.discord.secretPath)
+  ) [ "hydraDeploy.discord.secretPath (${config.rv32ima.machine.hydraDeploy.discord.secretPath})" ];
+
+  sharedSecretViolations =
+    sharedPasswordViolations ++ sharedTemplateViolations ++ sharedDiscordViolations;
+
   # Serialized with flock so concurrent OpenBao template renders (root/ellie/chloe all reading
   # kv/data/shared/users at once) never collide on /etc/shadow's lock and silently drop updates.
   syncUserPasswords = pkgs.writeShellScript "sync-user-passwords" ''
@@ -186,6 +203,12 @@ in
       description = "OpenBao auth/cert role name to authenticate against";
     };
 
+    allowSharedSecrets = lib.mkOption {
+      type = lib.types.bool;
+      default = cfg.authMethod == "cert";
+      description = "Whether this host is permitted to read kv/data/shared/* secrets in OpenBao. Defaults to true for cert-auth fleet hosts and false for untrusted approle hosts.";
+    };
+
     roleIdFile = lib.mkOption {
       type = lib.types.str;
       default = "/etc/openbao-agent/role-id";
@@ -324,6 +347,12 @@ in
       {
         assertion = cfg.authMethod != "cert" || certCfg.enable;
         message = "rv32ima.secrets with authMethod = \"cert\" requires rv32ima.machine.certificate.enable = true";
+      }
+      {
+        assertion = !(cfg.enable && !cfg.allowSharedSecrets) || sharedSecretViolations == [ ];
+        message = "rv32ima.secrets.allowSharedSecrets = false on host '${config.networking.hostName}' forbids kv/data/shared/* secrets, but found: ${
+          lib.concatStringsSep ", " sharedSecretViolations
+        }";
       }
     ];
 

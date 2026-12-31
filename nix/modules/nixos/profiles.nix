@@ -49,6 +49,7 @@ in
         enable = lib.mkDefault true;
         secureBoot.enable = lib.mkDefault true;
         efiInstallAsRemovable = lib.mkDefault true;
+        maxGenerations = lib.mkDefault 10;
       };
       boot.initrd.availableKernelModules = commonInitrdModules;
 

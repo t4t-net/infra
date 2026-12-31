@@ -78,6 +78,7 @@
       "kernel.kexec_load_disabled" = 1;
       "fs.protected_fifos" = 2;
       "fs.protected_regular" = 2;
+      "kernel.panic" = 10;
     };
     security.sudo.execWheelOnly = true;
     systemd.coredump.enable = false;
@@ -122,7 +123,7 @@
       // {
         "ca.t4t.net.crt".text = builtins.readFile ../../../certificates/root-ca-pqc.crt;
       };
-    boot.kernelParams = lib.optional (vars' ? machineID) "systemd.machine_id=${vars'.machineID}";
+    boot.kernelParams = lib.optional (vars' ? machineID) "systemd.machine_id=${vars'.machineID}" ++ [ "panic=10" ];
     # an id from the kernel cmdline counts as transient, so systemd mounts it over /etc/machine-id and
     # then machine-id-commit tries to write it back into the read-only store file. fails every boot and
     # every switch (stc exit 4), and there's nothing to commit anyway since the cmdline is stable

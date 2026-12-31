@@ -162,6 +162,7 @@ in
 
   boot.kernelModules = [
     "sit"
+    "bonding"
   ];
 
   systemd.network.netdevs."home-sit" = {
@@ -241,7 +242,9 @@ in
             name = "e810-vf-lag-setup";
             runtimeInputs = [
               pkgs.coreutils
+              pkgs.gnugrep
               pkgs.iproute2
+              pkgs.kmod
               pkgs.systemd
             ];
             text = ''
@@ -266,10 +269,6 @@ in
               mode=$(devlink dev eswitch show "pci/$pci")
               cur_vfs=$(cat "/sys/bus/pci/devices/$pci/sriov_numvfs")
 
-              if [[ "$mode" == *"mode switchdev"* ]] && [ "$cur_vfs" -eq "$vf_count" ]; then
-                exit 0
-              fi
-
               if [[ "$mode" != *"mode switchdev"* ]]; then
                 if [ "$cur_vfs" -ne 0 ]; then
                   echo 0 > "/sys/bus/pci/devices/$pci/sriov_numvfs"
@@ -280,14 +279,182 @@ in
 
               if [ "$cur_vfs" -eq 0 ]; then
                 echo "$vf_count" > "/sys/bus/pci/devices/$pci/sriov_numvfs"
-                udevadm settle --timeout=10
               elif [ "$cur_vfs" -ne "$vf_count" ]; then
                 echo "e810-vf-lag-setup: already has $cur_vfs VFs (want $vf_count); leaving live VFs untouched" >&2
               fi
+
+              udevadm settle --timeout=10
+
+              # systemd-networkd races 10-bond0-eno1np0 vs 20-bond0-eno2np1. Enslave the primary
+              # (switchdev) PF first so ice_lag always picks it as lag->primary; if the secondary
+              # wins the race ice_lag disables VF LAG and br_add_if(bond0) NULL-derefs in
+              # ice_eswitch_br_port_event.
+              for ((i = 0; i < 10; i++)); do
+                if [ -e /sys/class/net/eno1np0 ] && [ -e /sys/class/net/eno2np1 ]; then
+                  break
+                fi
+                sleep 1
+              done
+
+              resolve_netdev() {
+                local pci_addr="$1"
+                local preferred="$2"
+                local entry
+                if [ -e "/sys/class/net/$preferred" ]; then
+                  echo "$preferred"
+                  return 0
+                fi
+                for entry in "/sys/bus/pci/devices/$pci_addr"/net/*; do
+                  if [ -e "$entry" ]; then
+                    basename "$entry"
+                    return 0
+                  fi
+                done
+                return 1
+              }
+
+              prim_dev=$(resolve_netdev "$pci" eno1np0) || {
+                echo "e810-vf-lag-setup: could not resolve primary netdev for $pci" >&2
+                exit 1
+              }
+              sec_dev=$(resolve_netdev "$sec_pci" eno2np1) || {
+                echo "e810-vf-lag-setup: could not resolve secondary netdev for $sec_pci" >&2
+                exit 1
+              }
+
+              # Live bond0 already formed with the switchdev primary enslaved: leave it untouched.
+              if [ -e /sys/class/net/bond0/bonding/slaves ] && grep -qw "$prim_dev" /sys/class/net/bond0/bonding/slaves; then
+                echo "e810-vf-lag-setup: bond0 already has $prim_dev enslaved; leaving live bond0 untouched"
+                exit 0
+              fi
+
+              modprobe bonding || true
+
+              if [ ! -e /sys/class/net/bond0 ]; then
+                ip link add bond0 type bond mode 802.3ad xmit_hash_policy layer3+4 lacp_rate fast miimon 100
+                ip link set bond0 address 38:05:25:37:2b:d0
+              else
+                # Live bond0 without the primary yet: release the secondary first so the primary
+                # is still guaranteed to join before it.
+                ip link set "$sec_dev" nomaster 2>/dev/null || true
+              fi
+
+              ip link set "$prim_dev" down
+              ip link set "$prim_dev" master bond0
+
+              prim_ok=0
+              for ((i = 0; i < 50; i++)); do
+                if grep -qw "$prim_dev" /sys/class/net/bond0/bonding/slaves; then
+                  prim_ok=1
+                  break
+                fi
+                sleep 0.2
+              done
+              if [ "$prim_ok" -ne 1 ]; then
+                echo "e810-vf-lag-setup: $prim_dev failed to enslave to bond0" >&2
+                exit 1
+              fi
+
+              ip link set "$sec_dev" down
+              ip link set "$sec_dev" master bond0
+
+              sec_ok=0
+              for ((i = 0; i < 50; i++)); do
+                if grep -qw "$sec_dev" /sys/class/net/bond0/bonding/slaves; then
+                  sec_ok=1
+                  break
+                fi
+                sleep 0.2
+              done
+              if [ "$sec_ok" -ne 1 ]; then
+                echo "e810-vf-lag-setup: $sec_dev failed to enslave to bond0" >&2
+                exit 1
+              fi
+
+              echo "e810-vf-lag-setup: enslaved $prim_dev before $sec_dev on bond0"
             '';
           };
         };
         Install.WantedBy = [ "network-pre.target" ];
+      };
+
+      # On reboot, kernel_restart -> pci_device_shutdown -> ice_shutdown NULL-derefs if 32 SR-IOV VFs
+      # + switchdev eswitch are still active, hanging shutdown before BIOS reset. Shutdown stops units
+      # in reverse order, so microVMs and their PCI VF release stop first, then this ExecStop tears
+      # down switchdev/VFs. X-StopOnReconfiguration/X-RestartIfChanged keep switch-to-configuration
+      # from ever running ExecStop during live deploys.
+      units."e810-vf-lag-shutdown.service" = {
+        Unit = {
+          Description = "Tear down Intel E810 switchdev + SR-IOV VFs before shutdown/reboot";
+          After = [ "e810-vf-lag-setup.service" ];
+          Before =
+            [ "microvms.target" ]
+            ++ map (n: "microvm@${n}.service") (builtins.attrNames config.rv32ima.microvmHost.vms)
+            ++ map (n: "microvm-pci-devices@${n}.service") (
+              builtins.attrNames config.rv32ima.microvmHost.vms
+            );
+        };
+        Service = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          X-RestartIfChanged = false;
+          X-StopIfChanged = false;
+          ExecStart = "${pkgs.coreutils}/bin/true";
+          ExecStop = systemd.script {
+            inherit pkgs;
+            name = "e810-vf-lag-shutdown";
+            runtimeInputs = [
+              pkgs.coreutils
+              pkgs.gnugrep
+              pkgs.iproute2
+            ];
+            text = ''
+              pci="0000:02:00.0"
+              sec_pci="0000:02:00.1"
+
+              # Detach active VF representors from br0
+              for d in /sys/class/net/eno1r*; do
+                [ -e "$d" ] || continue
+                if_name=$(basename "$d")
+                ip link set "$if_name" nomaster 2>/dev/null || true
+              done
+
+              # Unbind any VF still bound to vfio-pci
+              for pf in "$pci" "$sec_pci"; do
+                for vf in "/sys/bus/pci/devices/$pf"/virtfn*; do
+                  [ -e "$vf" ] || continue
+                  vf_bdf=$(basename "$(readlink -f "$vf")")
+                  if [ -e "$vf/driver" ] && [ "$(basename "$(readlink -f "$vf/driver")")" = "vfio-pci" ]; then
+                    echo "$vf_bdf" > "/sys/bus/pci/devices/$vf_bdf/driver/unbind" 2>/dev/null || true
+                  fi
+                done
+              done
+
+              # Detach bond0 from br0, then release secondary PF before primary PF
+              ip link set bond0 nomaster 2>/dev/null || true
+              if [ -e /sys/class/net/bond0/bonding/slaves ]; then
+                slaves=$(cat /sys/class/net/bond0/bonding/slaves 2>/dev/null || true)
+                for dev in $(ls -1 /sys/bus/pci/devices/$sec_pci/net 2>/dev/null || true); do
+                  if echo "$slaves" | grep -qw "$dev"; then
+                    ip link set "$dev" nomaster 2>/dev/null || true
+                  fi
+                done
+                for dev in $(ls -1 /sys/bus/pci/devices/$pci/net 2>/dev/null || true); do
+                  if echo "$slaves" | grep -qw "$dev"; then
+                    ip link set "$dev" nomaster 2>/dev/null || true
+                  fi
+                done
+              fi
+
+              # Release SR-IOV VFs
+              echo 0 > "/sys/bus/pci/devices/$pci/sriov_numvfs" 2>/dev/null || true
+
+              # Switch eswitch back to legacy mode
+              devlink dev eswitch set "pci/$pci" mode legacy 2>/dev/null || true
+            '';
+          };
+        };
+        Install.WantedBy = [ "multi-user.target" ];
       };
 
       # systemd-networkd has DefaultDependencies=no, so on impermanence boots it otherwise starts

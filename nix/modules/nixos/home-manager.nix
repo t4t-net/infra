@@ -1,4 +1,5 @@
 {
+  config,
   inputs,
   lib,
   vars',
@@ -7,13 +8,12 @@
 {
   imports = [
     inputs.home-manager.nixosModules.home-manager
-    ../home-manager/common.nix
-    ../home-manager/fish.nix
-    ../home-manager/neovim.nix
-    ../home-manager/jujutsu.nix
   ];
 
   config = {
+    programs.fish.enable = true;
+    programs.fish.useBabelfish = true;
+
     home-manager.useGlobalPkgs = true;
     home-manager.useUserPackages = true;
     home-manager.extraSpecialArgs = {
@@ -24,6 +24,9 @@
       { manual.manpages.enable = false; }
       # hm state lives on th host, so default it 2 th host's stateVersion
       { home.stateVersion = lib.mkDefault vars'.stateVersion; }
+    ];
+    home-manager.users."${config.system.primaryUser}".imports = [
+      inputs.dotfiles.homeManagerModules.server
     ];
   };
 }

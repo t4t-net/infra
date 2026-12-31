@@ -6,7 +6,6 @@ let
     "nixos-netboot"
     "nixos-iso"
     "ca-node"
-    "luna-sandbox"
   ];
 
   isFleetHost =

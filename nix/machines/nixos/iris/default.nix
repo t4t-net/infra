@@ -53,6 +53,15 @@
               "100.93.234.52:22" # cert-authority
               "100.78.41.86:9100" # ghostholding
               "100.91.104.17:22" # infohazard
+              "tag:bao:8201"
+              "tag:monitoring:22"
+              "tag:monitoring:9100"
+              "tag:monitoring:3000"
+              "tag:monitoring:8427"
+              "tag:idp:22"
+              "tag:idp:443"
+              "tag:media-services:443"
+              "tag:pod4:3000"
             ];
           }
         ];

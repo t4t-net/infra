@@ -75,6 +75,10 @@ in
     enable = true;
     matchConfig.PermanentMACAddress = "ec:0d:9a:ce:e0:4b";
     DHCP = "yes";
+    dhcpV4Config = {
+      UseRoutes = false;
+      UseDNS = false;
+    };
   };
 
   systemd.network.netdevs."uplink".netdevConfig = {

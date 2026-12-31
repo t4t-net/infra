@@ -181,6 +181,7 @@ func (m *X509Manager) loadAndValidate(chainPath, keyPath string) (*X509State, er
 		return nil, fmt.Errorf("read key %q: %w", keyPath, err)
 	}
 	key, err := parsePrivateKeyPEM(keyPEM)
+	clear(keyPEM)
 	if err != nil {
 		return nil, fmt.Errorf("parse key %q: %w", keyPath, err)
 	}
@@ -398,13 +399,12 @@ func (m *X509Manager) loadOrCreateAccountKey() (crypto.Signer, error) {
 	raw, err := os.ReadFile(path)
 	if err == nil {
 		k, parseErr := parsePrivateKeyPEM(raw)
+		clear(raw)
 		if parseErr == nil {
-			switch k.(type) {
-			case *ecdsa.PrivateKey, *rsa.PrivateKey:
+			if ec, ok := k.(*ecdsa.PrivateKey); ok && ec.Curve == elliptic.P384() {
 				return k, nil
-			default:
-				m.logger.Warn("unsupported ACME account key type, generating a fresh ECDSA key", "path", path, "type", fmt.Sprintf("%T", k))
 			}
+			m.logger.Warn("legacy or non-P-384 ACME account key, rotating to a fresh ECDSA P-384 key", "path", path, "type", fmt.Sprintf("%T", k))
 		} else {
 			m.logger.Warn("corrupt ACME account key, generating a fresh one", "path", path, "err", parseErr)
 		}
@@ -420,6 +420,7 @@ func (m *X509Manager) loadOrCreateAccountKey() (crypto.Signer, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer clear(pemBytes)
 	if err := atomicWriteFile(path, pemBytes, 0o600, -1); err != nil {
 		return nil, fmt.Errorf("write ACME account key: %w", err)
 	}
@@ -431,6 +432,7 @@ func (m *X509Manager) writePair(chain []*x509.Certificate, key crypto.Signer) (b
 	if err != nil {
 		return false, err
 	}
+	defer clear(keyPEM)
 	leafPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: chain[0].Raw})
 	var fullPEM []byte
 	for _, c := range chain {

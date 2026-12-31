@@ -186,10 +186,17 @@ in
             Path.PathChanged = "${inbox}/ForeverScan.lua";
             Install.WantedBy = [ "paths.target" ];
           };
-          "forever-ah-addon-import.service" = job "import th ForeverScan addon's dumps nd watch polls" [
-            "addon-import ${inbox}/ForeverScan.lua --house 111 --neutral-house 117"
-            "export --out ${www}/data.json"
-          ];
+          "forever-ah-addon-import.service" =
+            let
+              addonImport = job "import th ForeverScan addon's dumps nd watch polls" [
+                "addon-import ${inbox}/ForeverScan.lua --house 111 --neutral-house 117"
+                "export --out ${www}/data.json"
+              ];
+            in
+            addonImport // {
+              # addon import only parses the uploaded lua; it never needs Blizzard API creds
+              Service = removeAttrs addonImport.Service [ "EnvironmentFile" ];
+            };
         };
       };
     rv32ima.machine.tailscale.services.forever-gold = {

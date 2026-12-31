@@ -82,6 +82,24 @@ class TestMicrovmTsAuthkey(unittest.TestCase):
         )
         self.assertTrue(mod.is_tailscale_enrolled(enrolled))
 
+    def test_rejects_symlink_fifo_and_oversized_state(self):
+        real = self.root / "real.state"
+        real.write_text(
+            json.dumps({"_current-profile": "YWJj", "profile-abc": "e30="}),
+            encoding="utf-8",
+        )
+        link = self.root / "link.state"
+        link.symlink_to(real)
+        self.assertFalse(mod.is_tailscale_enrolled(link))
+
+        fifo = self.root / "fifo.state"
+        os.mkfifo(fifo)
+        self.assertFalse(mod.is_tailscale_enrolled(fifo))
+
+        huge = self.root / "huge.state"
+        huge.write_bytes(b" " * (mod.MAX_STATE_FILE_BYTES + 1))
+        self.assertFalse(mod.is_tailscale_enrolled(huge))
+
     def test_mints_single_use_key_when_unenrolled(self):
         state = self.root / "tailscaled.state"
         out = self.root / "creds" / "ts-authkey"

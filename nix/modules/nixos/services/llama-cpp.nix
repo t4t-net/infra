@@ -75,8 +75,8 @@ in
       enable = true;
       package = pkgs.unstable.llama-cpp-vulkan;
       settings = {
-        # nothing but tailscale0 gets thru th firewall on this box
-        host = "0.0.0.0";
+        # loopback only; tailscale serve (svc:llm) proxies https://llm.tail09d5b.ts.net -> 127.0.0.1:8080
+        host = "127.0.0.1";
         port = 8080;
         model = "${modelDir}/${quant}/Qwen3.8-Flash-Next-${quant}-00001-of-00004.gguf";
         api-key-file = "/run/credentials/llama-cpp.service/api-key";

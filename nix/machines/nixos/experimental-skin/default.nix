@@ -128,6 +128,15 @@
             ];
             deny = [
               "tag:bao:22"
+              "tag:bao:8201"
+              "tag:monitoring:22"
+              "tag:monitoring:9100"
+              "tag:monitoring:3000"
+              "tag:monitoring:8427"
+              "tag:idp:22"
+              "tag:idp:443"
+              "tag:media-services:443"
+              "tag:pod4:3000"
               "100.94.133.98:22" # peer2peer
               "100.115.168.56:22" # psychoboost
               "100.122.142.89:22" # pawpatch

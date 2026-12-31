@@ -76,11 +76,15 @@ let
           "set -euo pipefail"
           "${pkgs.coreutils}/bin/chmod 0711 ${lib.escapeShellArg cfg.stateDir} ${lib.escapeShellArg secretsDir}"
           ''
-            d="$(${pkgs.coreutils}/bin/dirname ${lib.escapeShellArg tmpl.path})"
-            while [ "$d" != ${lib.escapeShellArg secretsDir} ] && [ "$d" != "/" ]; do
-              ${pkgs.coreutils}/bin/chmod 0711 "$d"
-              d="$(${pkgs.coreutils}/bin/dirname "$d")"
-            done
+            tmpl_path=${lib.escapeShellArg tmpl.path}
+            secrets_dir=${lib.escapeShellArg secretsDir}
+            if [[ "$tmpl_path" == "$secrets_dir"/* && "$tmpl_path" != *"/../"* ]]; then
+              d="$(${pkgs.coreutils}/bin/dirname "$tmpl_path")"
+              while [ "$d" != "$secrets_dir" ] && [ "$d" != "/" ]; do
+                ${pkgs.coreutils}/bin/chmod 0711 "$d"
+                d="$(${pkgs.coreutils}/bin/dirname "$d")"
+              done
+            fi
           ''
           "${pkgs.coreutils}/bin/chown ${lib.escapeShellArg "${tmpl.owner}:${tmpl.group}"} ${lib.escapeShellArg tmpl.path}"
           "${pkgs.coreutils}/bin/chmod ${lib.escapeShellArg tmpl.mode} ${lib.escapeShellArg tmpl.path}"
@@ -326,6 +330,11 @@ in
         systemd.tmpfiles.rules = [
           "d ${cfg.stateDir} 0711 root root -"
           "d ${secretsDir} 0711 root root -"
+        ]
+        ++ lib.optionals (cfg.authMethod == "approle") [
+          "z /etc/openbao-agent 0700 root root -"
+          "z ${cfg.roleIdFile} 0600 root root -"
+          "z ${cfg.secretIdFile} 0600 root root -"
         ];
 
         systemd-nix.units."openbao-agent.service" = {
@@ -367,6 +376,12 @@ in
             Restart = "always";
             RestartSec = "10s";
             UMask = "0077";
+            PrivateTmp = true;
+            PrivateDevices = true;
+            ProtectKernelTunables = true;
+            ProtectKernelModules = true;
+            ProtectControlGroups = true;
+            LockPersonality = true;
           };
           Install.WantedBy =
             if cfg.authMethod == "cert" then

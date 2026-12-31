@@ -25,6 +25,9 @@
       scrape_configs = [
         {
           job_name = "tailscale-node-exporter";
+          # untrusted tailnet nodes must not be able to redirect vmagent at loopback/IMDS
+          follow_redirects = false;
+          sample_limit = 5000;
           http_sd_configs = [
             {
               url = "http://localhost:9242";
@@ -34,6 +37,12 @@
             {
               source_labels = [ "__meta_tailscale_device_hostname" ];
               target_label = "tailscale_hostname";
+            }
+            # only scrape known fleet servers (plus canary); drop laptops/phones/unknown devices
+            {
+              source_labels = [ "__meta_tailscale_device_hostname" ];
+              regex = "(canary|cert-authority|experimental-skin|ghostholding|iris|monitoring|pawpatch|peer2peer|psychoboost|secrets)";
+              action = "keep";
             }
             {
               source_labels = [ "__meta_tailscale_device_name" ];

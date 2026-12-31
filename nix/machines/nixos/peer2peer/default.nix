@@ -27,6 +27,7 @@
       source = "zoomies";
       clientInterface = "br0";
       clientNetwork = "23.190.72.0/24";
+      listenAddress = "23.190.72.45";
     };
 
     boot.kernelModules = [ "kvm-intel" ];
@@ -83,12 +84,12 @@
           {
             src = [ "group:media-access" ];
             dst = [ "tag:media-services" ];
-            ip = [ "*" ];
+            ip = [ "tcp:443" ];
           }
           {
             src = [ "group:nocturne-access" ];
             dst = [ "tag:nocturne" ];
-            ip = [ "*" ];
+            ip = [ "tcp:443" ];
           }
           {
             src = [ "peer2peer" ];

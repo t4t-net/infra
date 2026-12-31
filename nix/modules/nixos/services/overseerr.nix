@@ -22,6 +22,7 @@ in
       # Keep Overseerr's existing state dir across the Overseerr -> Seerr migration in 26.11
       configDir = "/var/lib/overseerr";
     };
+    systemd.services.seerr.environment.HOST = "127.0.0.1";
     systemd.services.seerr.serviceConfig.StateDirectory = lib.mkForce "overseerr";
     rv32ima.machine.tailscale.services.${cfg.tailscaleService} = {
       targetUnit = "seerr.service";

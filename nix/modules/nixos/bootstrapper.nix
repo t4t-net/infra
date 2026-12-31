@@ -53,6 +53,7 @@ let
         GC_ROOTS_DIR = "/nix/var/nix/gcroots/netboot-server"
         SERVED_FILES = {"autoexec.ipxe", "bzImage", "initrd"}
         MACHINE_NAME = re.compile(r"[a-z0-9-]+")
+        STORE_PATH = re.compile(r"/nix/store/[0-9a-z]{32}-[A-Za-z0-9._+-]+")
         store_path_cache = {}
 
         def get_store_path(machine):
@@ -63,6 +64,8 @@ let
             with urllib.request.urlopen(req, timeout=30) as resp:
                 data = json.load(resp)
             path = ${installerPath}
+            if not isinstance(path, str) or not STORE_PATH.fullmatch(path):
+                raise ValueError(f"unexpected installer store path {path!r}")
             gc_root = os.path.join(GC_ROOTS_DIR, machine)
             subprocess.run([NIX_STORE, "--add-root", gc_root, "--realise", path], check=True)
             store_path_cache[machine] = path
@@ -119,7 +122,7 @@ let
             def log_message(self, fmt, *args):
                 print(self.client_address[0], fmt % args, flush=True)
 
-        ThreadingHTTPServer(("", 8787), NetbootHandler).serve_forever()
+        ThreadingHTTPServer(("${cfg.listenAddress}", 8787), NetbootHandler).serve_forever()
       '';
 in
 {
@@ -151,6 +154,12 @@ in
       type = lib.types.str;
       description = "IPv4 network netbooting machines get their address from. The server only binds IPv4.";
       example = "23.190.72.0/24";
+    };
+    rv32ima.machine.bootstrapper.listenAddress = lib.mkOption {
+      type = lib.types.str;
+      default = "127.0.0.1";
+      description = "IPv4 address the netboot HTTP server binds to (default loopback; set the provisioning interface IP on real servers).";
+      example = "23.190.72.45";
     };
   };
 

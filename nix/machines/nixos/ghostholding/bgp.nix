@@ -10,8 +10,37 @@ let
   };
 
   prefixSet = family: "[ ${lib.concatStringsSep ", " prefixes.${family}} ]";
+  matchAny = ps: "[ ${lib.concatStringsSep ", " (map (p: "${p}+") ps)} ]";
   staticRoutes =
     family: lib.concatMapStrings (p: "  route ${p} blackhole;\n") prefixes.${family};
+
+  # Ingress bogons + th fleet's own space (must never be learned back from upstream)
+  bogonV4 = [
+    "0.0.0.0/8"
+    "10.0.0.0/8"
+    "100.64.0.0/10"
+    "127.0.0.0/8"
+    "169.254.0.0/16"
+    "172.16.0.0/12"
+    "192.0.0.0/24"
+    "192.0.2.0/24"
+    "192.168.0.0/16"
+    "198.18.0.0/15"
+    "198.51.100.0/24"
+    "203.0.113.0/24"
+    "224.0.0.0/4"
+    "240.0.0.0/4"
+  ];
+  ownV4 = prefixes.ipv4;
+  bogonV6 = [
+    "::/8"
+    "100::/64"
+    "2001:db8::/32"
+    "fc00::/7"
+    "fe80::/10"
+    "ff00::/8"
+  ];
+  ownV6 = prefixes.ipv6;
 
   rtrPort = 3323;
 in
@@ -75,14 +104,21 @@ in
         retry keep 30;
       }
 
-      # drop invalids, keep valid + notfound. on 2026-10-30 that was ~100 of
-      # 1.3M prefixes, a third of them re-originated by 174 itself.
+      # drop bogons, our own prefixes, invalid prefix lengths nd ROA invalids; keep
+      # valid + notfound. on 2026-10-30 ROA-invalid was ~100 of 1.3M prefixes, a
+      # third of them re-originated by 174 itself.
       filter cofractal_in4 {
+        if net.len < 8 || net.len > 24 then reject;
+        if net ~ ${matchAny bogonV4} then reject;
+        if net ~ ${matchAny ownV4} then reject;
         if roa_check(rpki4) = ROA_INVALID then reject;
         accept;
       }
 
       filter cofractal_in6 {
+        if net.len < 12 || net.len > 48 then reject;
+        if net ~ ${matchAny bogonV6} then reject;
+        if net ~ ${matchAny ownV6} then reject;
         if roa_check(rpki6) = ROA_INVALID then reject;
         accept;
       }
@@ -112,6 +148,7 @@ in
           import filter cofractal_in4;
           export filter cofractal_out4;
           next hop self;
+          receive limit 1500000 action restart;
         };
 
         ipv6 {
@@ -119,6 +156,7 @@ in
           import filter cofractal_in6;
           export filter cofractal_out6;
           next hop self;
+          receive limit 350000 action restart;
         };
       }
 

@@ -34,11 +34,7 @@ variable "admin_emails" {
 
 variable "fleet_allowed_common_names" {
   type        = list(string)
-  description = "Allowed certificate Common Names for the shared fleet auth/cert role"
-  default = [
-    "*.sea.t4t.net",
-    "*.sfo.t4t.net",
-  ]
+  description = "Allowed certificate Common Names for the shared fleet auth/cert role (must be passed explicitly by terragrunt.hcl; no wildcard default)"
 }
 
 variable "approle_bound_cidrs" {

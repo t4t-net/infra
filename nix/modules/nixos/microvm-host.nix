@@ -328,10 +328,12 @@ let
       vmMeta = hostVms.${vmName};
       setMacCmds =
         if hostCfg.vfMode == "single-vf-lag" then
-          [ "ip link set ${lib.escapeShellArg hostCfg.pf} vf ${toString vmMeta.vfIndex} mac ${vmMeta.vfMac}" ]
+          [
+            "ip link set ${lib.escapeShellArg hostCfg.pf} vf ${toString vmMeta.vfIndex} mac ${vmMeta.vfMac} spoofchk on trust off"
+          ]
         else
           map (
-            pf: "ip link set ${lib.escapeShellArg pf.name} vf ${toString vmMeta.vfIndex} mac ${vmMeta.vfMac}"
+            pf: "ip link set ${lib.escapeShellArg pf.name} vf ${toString vmMeta.vfIndex} mac ${vmMeta.vfMac} spoofchk on trust off"
           ) hostCfg.pfs;
     in
     {
@@ -570,13 +572,18 @@ in
           Bridge = "microvm0";
           LinkLocalAddressing = "no";
         };
+        # isolated bridge port: guests on microvm0 can only reach the host mgmt IP, never each other
+        bridgeConfig.Isolated = true;
         linkConfig.RequiredForOnline = "no";
       };
 
       systemd.tmpfiles.rules = [
         "d /persist/microvms 0755 root root -"
         "d /run/microvms 0755 root root -"
-      ];
+      ]
+      ++ lib.mapAttrsToList (
+        vmName: _: "d /persist/microvms/${vmName} 0700 root root -"
+      ) cfg.vms;
 
       rv32ima.secrets.templates.${tsOauthSecret} = lib.mkIf tsAutoAuth.enable {
         contents = ''

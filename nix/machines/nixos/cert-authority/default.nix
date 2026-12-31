@@ -31,10 +31,11 @@
           "tag:infra" = [ "autogroup:admin" ];
         };
         grants = [
-          # CA needs access to port 80 to do ACME HTTP-01 challenges
+          # CA only needs port 80 on fleet infra hosts (all certd users carry tag:infra)
+          # to complete ACME HTTP-01 challenges
           {
             src = [ "tag:ca" ];
-            dst = [ "*" ];
+            dst = [ "tag:infra" ];
             ip = [ "tcp:80" ];
           }
         ];

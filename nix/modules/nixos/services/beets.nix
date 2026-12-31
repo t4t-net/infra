@@ -26,7 +26,7 @@
         #!/usr/bin/env bash
         set -euo pipefail
         if [ "$lidarr_eventtype" = "Download" ]; then
-          BEETSDIR=/etc/beets ${pkgs.beets}/bin/beet import -q "$lidarr_artist_path"
+          BEETSDIR=/etc/beets ${pkgs.beets}/bin/beet import -q -- "$lidarr_artist_path"
         fi
       '';
     };

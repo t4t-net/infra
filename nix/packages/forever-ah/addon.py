@@ -32,9 +32,12 @@ def parse_savedvars(text):
             toks.append(("v", {"true": True, "false": False, "nil": None}[word]) if word in ("true", "false", "nil")
                         else ("w", word))
     pos = 0
+    max_depth = 64
 
-    def value():
+    def value(depth=0):
         nonlocal pos
+        if depth > max_depth:
+            raise ValueError(f"SavedVariables table nesting exceeds {max_depth} levels")
         kind, v = toks[pos]
         pos += 1
         if kind != "p":
@@ -44,13 +47,13 @@ def parse_savedvars(text):
         while toks[pos] != ("p", "}"):
             if toks[pos] == ("p", "["):
                 pos += 1
-                k = value()
+                k = value(depth + 1)
                 assert toks[pos] == ("p", "]") and toks[pos + 1] == ("p", "="), f"bad key at token {pos}"
                 pos += 2
-                out[k] = value()
+                out[k] = value(depth + 1)
             else:
                 n += 1
-                out[n] = value()
+                out[n] = value(depth + 1)
             if toks[pos] == ("p", ","):
                 pos += 1
         pos += 1

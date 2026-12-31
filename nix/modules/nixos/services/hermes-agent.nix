@@ -113,8 +113,17 @@ in
 
       # th whole agent lives in a container nd not just its terminal: terminal.backend = docker
       # skips dangerous-command approvals, nd those buttons r wat stands between a prompt injection
-      # nd a bad day
-      container.enable = true;
+      # nd a bad day. entrypoint runs as root 2 create/drop 2 hermes via setpriv/su nd provisions
+      # apt tools, so keep its needed caps but drop NET_RAW/NET_BIND_SERVICE nd bound pids/memory.
+      container = {
+        enable = true;
+        extraOptions = [
+          "--cap-drop=NET_RAW"
+          "--cap-drop=NET_BIND_SERVICE"
+          "--pids-limit=256"
+          "--memory=4g"
+        ];
+      };
 
       settings = {
         model = {
@@ -168,6 +177,7 @@ in
           group_allow_admin_from = [ ellie ];
           user_allowed_commands = [ ];
           group_user_allowed_commands = [ ];
+          require_admin_for_exec_approval = true;
         };
       };
     };

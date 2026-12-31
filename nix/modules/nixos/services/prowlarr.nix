@@ -17,7 +17,10 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    services.prowlarr.enable = true;
+    services.prowlarr = {
+      enable = true;
+      settings.server.bindaddress = "127.0.0.1";
+    };
     rv32ima.machine.tailscale.services.${cfg.tailscaleService} = {
       targetUnit = "prowlarr.service";
       port = 9696;

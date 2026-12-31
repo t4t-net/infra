@@ -34,12 +34,11 @@ in
         };
         grants = [
           {
-            src = [ "tag:infra" ];
-            dst = [ "tag:bao" ];
-            ip = [ "tcp:443" ];
-          }
-          {
-            src = [ "tag:iris" ];
+            src = [
+              "tag:infra"
+              "tag:llm"
+              "tag:iris"
+            ];
             dst = [ "tag:bao" ];
             ip = [ "tcp:443" ];
           }

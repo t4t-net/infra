@@ -198,6 +198,13 @@ in
     "bonding"
   ];
 
+  boot.extraModulePackages = [
+    (pkgs.callPackage ../../../packages/ice-pvid-fix/package.nix {
+      kernel = config.boot.kernelPackages.kernel;
+      inherit (config.boot.kernelPackages) kernelModuleMakeFlags;
+    })
+  ];
+
   systemd.network.netdevs."home-sit" = {
     netdevConfig = {
       Kind = "sit";

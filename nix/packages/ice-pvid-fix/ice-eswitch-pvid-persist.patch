@@ -1,0 +1,41 @@
+--- a/ice_vsi_vlan_ops.c
++++ b/ice_vsi_vlan_ops.c
+@@ -41,6 +41,7 @@
+ 	.ena_tx_filtering = op_unsupported,
+ 	.dis_tx_filtering = op_unsupported,
+ 	.set_port_vlan = op_unsupported_vlan_arg,
++	.clear_port_vlan = op_unsupported,
+ };
+ 
+ /**
+--- a/ice_eswitch_br.c
++++ b/ice_eswitch_br.c
+@@ -619,6 +619,9 @@
+ 
+ 	ice_vf_vsi_disable_port_vlan(port->vsi);
+ 
++	if (port->vsi->vf)
++		port->vsi->vf->port_vlan_info = ICE_VLAN(0, 0, 0);
++
+ 	port->pvid = 0;
+ }
+ 
+@@ -685,6 +688,9 @@
+ 	if (err)
+ 		return err;
+ 
++	if (port->vsi->vf)
++		port->vsi->vf->port_vlan_info = port_vlan;
++
+ 	ice_eswitch_br_port_vlans_flush(port);
+ 	port->pvid = vlan->vid;
+ 
+--- a/ice_trace.h
++++ b/ice_trace.h
+@@ -380,5 +380,5 @@
+ #undef TRACE_INCLUDE_PATH
+ #define TRACE_INCLUDE_PATH .
+ #undef TRACE_INCLUDE_FILE
+-#define TRACE_INCLUDE_FILE ../../drivers/net/ethernet/intel/ice/ice_trace
++#define TRACE_INCLUDE_FILE ice_trace
+ #include <trace/define_trace.h>

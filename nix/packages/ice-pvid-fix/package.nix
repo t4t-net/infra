@@ -1,8 +1,9 @@
 {
   lib,
   stdenv,
-  kernel,
-  kernelModuleMakeFlags,
+  linuxPackages,
+  kernel ? linuxPackages.kernel,
+  kernelModuleMakeFlags ? linuxPackages.kernelModuleMakeFlags,
 }:
 
 stdenv.mkDerivation {

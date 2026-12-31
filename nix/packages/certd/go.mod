@@ -1,6 +1,6 @@
 module t4t.net/certd
 
-go 1.26
+go 1.27
 
 require golang.org/x/crypto v0.36.0
 

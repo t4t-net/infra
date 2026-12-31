@@ -2,7 +2,7 @@
 final: prev:
 let
   inherit (prev.stdenv.hostPlatform) system;
-  packagesDir = prev.lib.makeScope (extra: prev.newScope ({ inherit inputs; } // extra)) (
+  packagesDir = prev.lib.makeScope (extra: prev.newScope ({ inherit inputs; inherit (final) unstable; } // extra)) (
     self:
     (prev.lib.packagesFromDirectoryRecursive {
       inherit (self) callPackage;

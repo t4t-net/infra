@@ -4,22 +4,6 @@
   pkgs,
   ...
 }:
-let
-  vmauthIngestConfig = (pkgs.formats.yaml { }).generate "vmauth-vlogs-ingest.yml" {
-    # write-only ingest gate: hosts pushing logs can never query or read other hosts' logs
-    unauthorized_user.url_map = [
-      {
-        src_paths = [
-          "/health"
-          "/insert/journald"
-          "/insert/journald/upload"
-          "/insert/jsonline"
-        ];
-        url_prefix = "http://127.0.0.1:9428";
-      }
-    ];
-  };
-in
 {
   options.rv32ima.services.victoriaLogs.enable = lib.mkEnableOption "VictoriaLogs SIEM log storage and ingest proxy";
 
@@ -33,16 +17,31 @@ in
       ];
     };
 
-    # write-only vmauth gate exposed over tailscale0 (:9427 stays firewalled off public eth0)
+    # authenticated TLS 1.3 write-only ingest gate exposed over tailscale0
+    # (:9427 stays firewalled off public eth0). Unit keeps the historic
+    # vmauth-vlogs-ingest name so the heartbeat watchdog monitors it unchanged.
     systemd-nix.units."vmauth-vlogs-ingest.service" = {
       Unit = {
-        Description = "VictoriaLogs write-only ingest proxy (vmauth)";
-        After = [ "victorialogs.service" ];
-        Wants = [ "victorialogs.service" ];
+        Description = "VictoriaLogs authenticated write-only ingest proxy";
+        After = [
+          "victorialogs.service"
+          "tailscaled.service"
+          "certd.service"
+        ];
+        Wants = [
+          "victorialogs.service"
+          "tailscaled.service"
+          "certd.service"
+        ];
       };
       Service = {
-        ExecStart = "${pkgs.victoriametrics}/bin/vmauth -httpListenAddr=:9427 -httpInternalListenAddr=127.0.0.1:9426 -auth.config=${vmauthIngestConfig}";
+        ExecStart = "${lib.getExe pkgs.rv32ima.vlogs-ingest-proxy} -listen=:9427 -upstream=http://127.0.0.1:9428 -cert=${config.rv32ima.machine.certificate.stateDir}/fullchain.pem -key=${config.rv32ima.machine.certificate.stateDir}/key.pem -tailscale-sock=/run/tailscale/tailscaled.sock";
         DynamicUser = true;
+        SupplementaryGroups = [ config.rv32ima.machine.certificate.group ];
+        ReadOnlyPaths = [
+          config.rv32ima.machine.certificate.stateDir
+          "/run/tailscale"
+        ];
         Restart = "always";
         RestartSec = "2s";
         NoNewPrivileges = true;
@@ -57,6 +56,7 @@ in
         RestrictAddressFamilies = [
           "AF_INET"
           "AF_INET6"
+          "AF_UNIX"
         ];
         RestrictNamespaces = true;
         LockPersonality = true;
@@ -64,7 +64,8 @@ in
       Install.WantedBy = [ "multi-user.target" ];
     };
 
-    # monitoring ships its own journald straight over loopback
-    rv32ima.machine.logShipper.url = "http://127.0.0.1:9428/insert/journald";
+    # monitoring ships its own journald straight over loopback, stamped with its
+    # verified_host so its local logs match the same alerting queries as the fleet
+    rv32ima.machine.logShipper.url = "http://127.0.0.1:9428/insert/journald?extra_fields=verified_host=monitoring";
   };
 }

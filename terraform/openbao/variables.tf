@@ -6,12 +6,7 @@ variable "openbao_address" {
 
 variable "root_ca_cert_path" {
   type        = string
-  description = "Absolute path to the legacy t4t.net root CA certificate PEM"
-}
-
-variable "root_ca_pqc_cert_path" {
-  type        = string
-  description = "Absolute path to the ML-DSA-87 t4t.net root CA certificate PEM"
+  description = "Absolute path to the t4t.net ML-DSA-87 root CA certificate PEM"
 }
 
 variable "tsidp_discovery_url" {

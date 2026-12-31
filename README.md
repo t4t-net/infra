@@ -35,7 +35,7 @@ terraform/            AWS (KMS for step-ca) and OpenBao roles/policies
 
 **Impermanent roots + backups:** Bare-metal hosts boot off ZFS with an ephemeral root (`zroot/root@blank`) and keep real state under `/persist`. Restic sweeps `/persist` automatically.
 
-**Certificates (`step-ca` + `certd`):** `cert-authority` runs `step-ca` with root/intermediate keys in AWS KMS (`certificates/root-ca.crt` and `certificates/intermediate-ca.crt`). Every machine runs our Go daemon `certd` (`nix/packages/certd`), which ACME-mints a dual-SAN machine cert (`<host>.<domain>` + `<host>.tail09d5b.ts.net`), uses that cert over `x5c` to bootstrap an OpenSSH host cert, renews both automatically, and exports Prometheus metrics on `:9402`.
+**Certificates (`step-ca` + `certd`):** `cert-authority` runs `step-ca` with ML-DSA-87 root/intermediate keys and ECDSA P-384 SSH CA keys in AWS KMS (`certificates/root-ca-pqc.crt` and `certificates/intermediate-ca-pqc.crt`). Every machine runs our Go daemon `certd` (`nix/packages/certd`), which ACME-mints a 48h dual-SAN P-384 machine cert (`<host>.<domain>` + `<host>.tail09d5b.ts.net`), uses that cert over `x5c` to bootstrap an OpenSSH host cert, renews both automatically, and exports Prometheus metrics on `:9402`.
 
 **Secrets (`openbao` + `openbao-agent`):** Machines authenticate to `https://secrets.t4t.net` using their `certd` X.509 cert against the shared `fleet` auth role (`terraform/openbao/policies.tf`), which grants read access strictly to `kv/data/shared/*` and `kv/data/<fqdn>/*`. `openbao-agent` caches rendered templates under `/var/lib/openbao-agent/secrets` so reboots still work if OpenBao is unreachable.
 

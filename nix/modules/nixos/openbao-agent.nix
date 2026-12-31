@@ -166,11 +166,7 @@ in
         lib.types.path
         lib.types.package
       ];
-      default = pkgs.writeText "t4t-root-ca-bundle.crt" (
-        builtins.readFile ../../../certificates/root-ca.crt
-        + "\n"
-        + builtins.readFile ../../../certificates/root-ca-pqc.crt
-      );
+      default = ../../../certificates/root-ca-pqc.crt;
       description = "CA certificate (or PEM bundle) used to verify the OpenBao server";
     };
 

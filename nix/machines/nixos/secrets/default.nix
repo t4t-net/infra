@@ -6,11 +6,7 @@
 }:
 let
   certCfg = config.rv32ima.machine.certificate;
-  rootCA = pkgs.writeText "t4t-root-ca-bundle.crt" (
-    builtins.readFile ../../../../certificates/root-ca.crt
-    + "\n"
-    + builtins.readFile ../../../../certificates/root-ca-pqc.crt
-  );
+  rootCA = ../../../../certificates/root-ca-pqc.crt;
   snapshotDir = "/var/backup/openbao";
 in
 {

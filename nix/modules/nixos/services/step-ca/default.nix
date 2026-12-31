@@ -78,8 +78,6 @@ in
     services.step-ca.address = "0.0.0.0";
     services.step-ca.settings =
       let
-        rootCA = ../../../../../certificates/root-ca.crt;
-        intermediateCA = ../../../../../certificates/intermediate-ca.crt;
         rootCAPQC = ../../../../../certificates/root-ca-pqc.crt;
         intermediateCAPQC = ../../../../../certificates/intermediate-ca-pqc.crt;
         # x5c takes its sans from th token, not th leaf, so any host could mint a leaf 4 another
@@ -184,8 +182,6 @@ in
               roots =
                 let
                   roots = [
-                    (builtins.readFile "${rootCA}")
-                    (builtins.readFile "${intermediateCA}")
                     (builtins.readFile "${rootCAPQC}")
                     (builtins.readFile "${intermediateCAPQC}")
                   ];

@@ -233,14 +233,7 @@ in
           };
         };
 
-        # Trust t4t.net SSH host certificates for all users on this machine (legacy P-256 + P-384).
-        programs.ssh.knownHosts."t4t.net-ssh-ca" = {
-          certAuthority = true;
-          hostNames = [
-            "*"
-          ];
-          publicKey = lib.fileContents ../../../certificates/ssh-host-ca.pub;
-        };
+        # Trust t4t.net SSH host certificates (ECDSA P-384) for all users on this machine.
         programs.ssh.knownHosts."t4t.net-ssh-ca-p384" = {
           certAuthority = true;
           hostNames = [

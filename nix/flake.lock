@@ -169,13 +169,48 @@
       }
     },
     "dotfiles": {
-      "flake": false,
+      "inputs": {
+        "darwin-ssh-askpass": "darwin-ssh-askpass",
+        "fix": "fix",
+        "flake-parts": [
+          "flake-parts"
+        ],
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "home-manager": [
+          "home-manager"
+        ],
+        "homebrew-bundle": "homebrew-bundle",
+        "homebrew-cask": "homebrew-cask",
+        "homebrew-core": "homebrew-core",
+        "microvm": [
+          "microvm"
+        ],
+        "nix-darwin": "nix-darwin",
+        "nix-homebrew": "nix-homebrew",
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "nixpkgs-darwin": "nixpkgs-darwin",
+        "nixpkgs-unstable": [
+          "nixpkgs-unstable"
+        ],
+        "rex": [
+          "rex"
+        ],
+        "rust-overlay": [
+          "rust-overlay"
+        ],
+        "zig2nix": "zig2nix",
+        "zls": "zls"
+      },
       "locked": {
-        "lastModified": 1783276826,
-        "narHash": "sha256-Fit6yd3ThBa3zcOLl2sO+awZYPXk+QIrzPMlvHFnRHc=",
+        "lastModified": 1798674248,
+        "narHash": "sha256-XudBuxRytPkNYUPYDZ/4subb26gH8AlnIBYyq7Y9QWI=",
         "owner": "rv32ima",
         "repo": "dotfiles",
-        "rev": "06c9062bc59df8f901620ad1ed8c60e9f9e7709e",
+        "rev": "fd54b8aa83bf46ad4976f542a573cfcf16ed6303",
         "type": "github"
       },
       "original": {
@@ -506,6 +541,7 @@
     "nix-darwin": {
       "inputs": {
         "nixpkgs": [
+          "dotfiles",
           "nixpkgs-darwin"
         ]
       },
@@ -871,35 +907,25 @@
         "colmena": "colmena",
         "copyparty": "copyparty",
         "cratehound": "cratehound",
-        "darwin-ssh-askpass": "darwin-ssh-askpass",
         "disko": "disko",
         "dotfiles": "dotfiles",
-        "fix": "fix",
         "flake-parts": "flake-parts",
         "flake-utils": "flake-utils_2",
         "hermes-agent": "hermes-agent",
         "home-manager": "home-manager_2",
-        "homebrew-bundle": "homebrew-bundle",
-        "homebrew-cask": "homebrew-cask",
-        "homebrew-core": "homebrew-core",
         "lanzaboote": "lanzaboote",
         "microvm": "microvm",
-        "nix-darwin": "nix-darwin",
-        "nix-homebrew": "nix-homebrew",
         "nixos-hardware": "nixos-hardware",
         "nixos-sn2410": "nixos-sn2410",
         "nixos-wsl": "nixos-wsl",
         "nixpkgs": "nixpkgs_2",
-        "nixpkgs-darwin": "nixpkgs-darwin",
         "nixpkgs-unstable": "nixpkgs-unstable",
         "nocturne": "nocturne",
         "pawsoul": "pawsoul",
         "rex": "rex",
         "rust-overlay": "rust-overlay_2",
         "systemd-nix": "systemd-nix",
-        "vscode-server": "vscode-server",
-        "zig2nix": "zig2nix",
-        "zls": "zls"
+        "vscode-server": "vscode-server"
       }
     },
     "rust-overlay": {
@@ -1073,6 +1099,7 @@
     "zig-flake": {
       "inputs": {
         "nixpkgs": [
+          "dotfiles",
           "zls",
           "nixpkgs"
         ]
@@ -1094,9 +1121,11 @@
     "zig2nix": {
       "inputs": {
         "flake-utils": [
+          "dotfiles",
           "flake-utils"
         ],
         "nixpkgs": [
+          "dotfiles",
           "nixpkgs-unstable"
         ]
       },
@@ -1117,6 +1146,7 @@
     "zls": {
       "inputs": {
         "nixpkgs": [
+          "dotfiles",
           "nixpkgs"
         ],
         "zig-flake": "zig-flake"

@@ -4,43 +4,14 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
-    nixpkgs-darwin.url = "github:NixOS/nixpkgs/nixpkgs-26.11";
     flake-utils.url = "github:numtide/flake-utils";
     flake-parts.url = "github:hercules-ci/flake-parts";
-    nix-darwin = {
-      url = "github:nix-darwin/nix-darwin/nix-darwin-26.11";
-      inputs.nixpkgs.follows = "nixpkgs-darwin";
-    };
-    nix-homebrew = {
-      url = "github:zhaofengli-wip/nix-homebrew";
-    };
-    homebrew-core = {
-      url = "github:homebrew/homebrew-core";
-      flake = false;
-    };
-    homebrew-cask = {
-      url = "github:homebrew/homebrew-cask";
-      flake = false;
-    };
-    homebrew-bundle = {
-      url = "github:homebrew/homebrew-bundle";
-      flake = false;
-    };
     rust-overlay = {
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     home-manager = {
       url = "github:nix-community/home-manager/release-26.11";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    zig2nix = {
-      url = "github:rv32ima/zig2nix";
-      inputs.nixpkgs.follows = "nixpkgs-unstable";
-      inputs.flake-utils.follows = "flake-utils";
-    };
-    zls = {
-      url = "github:zigtools/zls/0.16.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     vscode-server = {
@@ -66,17 +37,20 @@
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.stable.follows = "nixpkgs";
     };
-    darwin-ssh-askpass = {
-      url = "github:theseal/homebrew-ssh-askpass";
-      flake = false;
-    };
     lanzaboote.url = "github:rv32ima/lanzaboote";
     lanzaboote.inputs.nixpkgs.follows = "nixpkgs";
     copyparty.url = "github:9001/copyparty";
     copyparty.inputs.nixpkgs.follows = "nixpkgs";
     dotfiles = {
       url = "github:rv32ima/dotfiles";
-      flake = false;
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.nixpkgs-unstable.follows = "nixpkgs-unstable";
+      inputs.home-manager.follows = "home-manager";
+      inputs.rust-overlay.follows = "rust-overlay";
+      inputs.microvm.follows = "microvm";
+      inputs.flake-parts.follows = "flake-parts";
+      inputs.flake-utils.follows = "flake-utils";
+      inputs.rex.follows = "rex";
     };
     nocturne = {
       url = "github:rv32ima/nocturne";
@@ -95,10 +69,6 @@
     hermes-agent.url = "github:NousResearch/hermes-agent/v0.22.5";
     # prebuilt release binary patched against its own nixpkgs (pam runpath etc), so no follows
     rex.url = "https://pkgs.superlogical.com/rex/nix/preview.tar.gz";
-    # self-contained npins flake (brings its own zig 0.17.1), no inputs 2 follow;
-    # fork branch combining psyclyx/fix#87 (runCommand double-free + tar decompressors)
-    # and our shutdown/speculation hang fix until both land upstream
-    fix.url = "github:rv32ima/fix/rv32ima-infra";
 
     nixos-hardware = {
       url = "github:NixOS/nixos-hardware";
@@ -119,7 +89,6 @@
       self,
       nixpkgs,
       flake-parts,
-      nix-darwin,
       ...
     }:
     flake-parts.lib.mkFlake { inherit inputs; } (
@@ -141,16 +110,8 @@
               builtins.attrNames (lib.filterAttrs (_: v: v == "directory") (builtins.readDir ./machines/${type}));
 
             nixosMachineFiles = getMachineFiles "nixos";
-            darwinMachineFiles = getMachineFiles "darwin";
           in
           {
-            darwinConfigurations = builtins.listToAttrs (
-              map (hostName: {
-                name = hostName;
-                value = self.lib.darwinSystem' hostName ./machines/darwin/${hostName}/default.nix;
-              }) darwinMachineFiles
-            );
-
             nixosConfigurations = builtins.listToAttrs (
               builtins.concatLists (
                 map (
@@ -172,23 +133,14 @@
                         {
                           name = "${hostName}-installer";
                           value = self.lib.nixosSystem' hostName ./machines/nixos/${hostName}/installer.nix;
-
                         }
-
                       ]
                     else
                       [ ]
                   )
                 ) nixosMachineFiles
               )
-            )
-            // {
-              luna-sandbox = nixpkgs.lib.nixosSystem {
-                system = "aarch64-linux";
-                specialArgs = { inherit self inputs; };
-                modules = [ ./machines/microvm/luna-sandbox.nix ];
-              };
-            };
+            );
 
             colmenaHive = colmena.lib.makeHive self.outputs.colmena;
 
@@ -197,7 +149,6 @@
                 blacklistedNodes = [
                   "nixos-netboot"
                   "ca-node"
-                  "luna-sandbox"
                 ];
                 conf = lib.attrsets.filterAttrs (
                   name: _:
@@ -320,33 +271,19 @@
                     platform = "nixos";
                   };
                 };
-
-              darwinSystem =
-                machineName: self.lib.darwinSystem' machineName ./machines/${machineName}/configuration.nix;
-
-              darwinSystem' =
-                machineName: machineModule:
-                nix-darwin.lib.darwinSystem {
-                  modules = [
-                    { networking.hostName = machineName; }
-                    self.darwinModules.base
-                    machineModule
-                  ];
-                  specialArgs = {
-                    inherit self inputs;
-                    vars = self.lib.vars;
-                    vars' = self.lib.vars.machines.${machineName} or { };
-                    platform = "darwin";
-                  };
-                };
-
             };
 
             nixosModules = {
               base = ./modules/nixos/base.nix;
               digitalocean-image = ./modules/nixos/digitalocean-image.nix;
               home-manager = ./modules/nixos/home-manager.nix;
-              home-manager-agy = ./modules/home-manager/agy.nix;
+              home-manager-agy =
+                { config, ... }:
+                {
+                  home-manager.users."${config.system.primaryUser}".imports = [
+                    inputs.dotfiles.homeManagerModules.agy
+                  ];
+                };
               iso = ./modules/nixos/iso.nix;
               netboot = ./modules/nixos/netboot.nix;
               secureboot = ./modules/nixos/secureboot.nix;
@@ -358,18 +295,9 @@
               vscode-server = ./modules/nixos/vscode-server.nix;
             };
 
-            darwinModules = {
-              base = ./modules/darwin/base.nix;
-              linux-builder = ./modules/darwin/linux-builder.nix;
-              nix-socket-proxy = ./modules/darwin/nix-socket-proxy.nix;
-              rex-socket-proxy = ./modules/darwin/rex-socket-proxy.nix;
-              user-eford = ./modules/users/eford/default.nix;
-              user-ellie = ./modules/users/ellie/default.nix;
-              workstation = ./modules/darwin/workstation.nix;
-            };
-
             overlays = {
               default = import ./overlays/default.nix { inherit inputs; };
+              dotfiles = inputs.dotfiles.overlays.default;
               colmena = inputs.colmena.overlays.default;
               copyparty = inputs.copyparty.overlays.default;
             };
@@ -394,25 +322,6 @@
             packages = {
               inherit (pkgs.rv32ima) certd tailscale-acl-sync;
               tailscale-desired-json = (pkgs.formats.json { }).generate "tailscale-desired.json" self.lib.tailscaleDesired;
-            }
-            // pkgs.lib.optionalAttrs (system == "aarch64-darwin") {
-              inherit (pkgs.rv32ima) luna-vm;
-            }
-            // pkgs.lib.optionalAttrs (system == "aarch64-linux") {
-              # every aarch64-linux drv microvm.runner.vfkit references, so CI can build + cache
-              # luna-sandbox on native arm64 without needing a darwin host 4 th vfkit wrapper
-              luna-sandbox-guest =
-                let
-                  cfg = self.nixosConfigurations.luna-sandbox.config;
-                  guestPkgs = self.nixosConfigurations.luna-sandbox.pkgs;
-                in
-                pkgs.linkFarm "luna-sandbox-guest" {
-                  kernel = cfg.system.build.kernel;
-                  initrd = cfg.system.build.initialRamdisk;
-                  toplevel = cfg.system.build.toplevel;
-                  closure-info = guestPkgs.closureInfo { rootPaths = [ cfg.system.build.toplevel ]; };
-                  store-disk = cfg.microvm.storeDisk;
-                };
             };
 
             devShells.default = pkgs.rv32ima.shell;

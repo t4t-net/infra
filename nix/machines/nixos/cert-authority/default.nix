@@ -31,11 +31,14 @@
           "tag:infra" = [ "autogroup:admin" ];
         };
         grants = [
-          # CA only needs port 80 on fleet infra hosts (all certd users carry tag:infra)
+          # CA only needs port 80 on certd hosts (infra + nix-builder microVM)
           # to complete ACME HTTP-01 challenges
           {
             src = [ "tag:ca" ];
-            dst = [ "tag:infra" ];
+            dst = [
+              "tag:infra"
+              "tag:nix-builder"
+            ];
             ip = [ "tcp:80" ];
           }
         ];

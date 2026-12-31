@@ -291,6 +291,7 @@ in
         "var/lib/tailscale"
         "var/lib/sbctl"
         "microvms"
+        "microvm-volumes"
       ];
       description = "paths relative to /persist to leave out";
     };

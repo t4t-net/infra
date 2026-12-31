@@ -33,7 +33,7 @@
         autoApprovers.services."svc:vm" = [ "tag:monitoring" ];
         grants = [
           # tsidp runs here; only humans, OpenBao nd monitoring need 2 reach it over https.
-          # untrusted workload tags (iris/llm/pod4) must never touch th idp
+          # untrusted workload tags (iris/llm/pod4/nix-builder) must never touch th idp
           {
             src = [
               "autogroup:member"

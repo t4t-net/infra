@@ -299,7 +299,10 @@ in
           database = "step-ca";
           type = "postgresql";
         };
-        dnsNames = [ "ca.t4t.net" ];
+        dnsNames = [
+          "cert-authority.tail09d5b.ts.net"
+          "ca.t4t.net"
+        ];
         federatedRoots = null;
         insecureAddress = "";
         # ML-DSA-87 intermediate CA (rotated from legacy P-256 e21f49a2-ef9f-4e87-9291-f5796f88727e)
@@ -334,9 +337,8 @@ in
       }
     ];
 
-    networking.firewall.allowedTCPPorts = [
-      config.services.step-ca.port
-    ];
+    # :443 is Tailscale-only: tailscale0 is in trustedInterfaces, so never open step-ca
+    # on the public eth0 interface.
 
   };
 }

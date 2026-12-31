@@ -25,12 +25,12 @@ in
     enable = lib.mkEnableOption "Halogen LLM inference frontend";
     fetchRateLimit = lib.mkOption {
       type = lib.types.str;
-      default = "75M";
+      default = "25M";
       example = "50M";
       description = ''
-        curl --limit-rate value for halogen-model-fetch. 75M is ~600 Mbit/s
-        (112GiB takes about 25 min) nd leaves ~400 Mbit of th house's gigabit line free.
-        0 = unlimited.
+        curl --limit-rate value for halogen-model-fetch. 25M is ~200 Mbit/s
+        (112GiB takes about 75 min) nd leaves room on th gateway CPU for tunneled
+        IPv6 (6rd/WG) nd everyone else's wifi. 0 = unlimited.
       '';
     };
   };

@@ -36,7 +36,7 @@
           # untrusted workload tags (iris/llm/pod4/nix-builder) must never touch th idp
           {
             src = [
-              "autogroup:member"
+              "autogroup:members"
               "autogroup:admin"
               "tag:bao"
               "tag:monitoring"

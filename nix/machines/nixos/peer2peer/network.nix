@@ -7,6 +7,14 @@
 }:
 let
   peerVms = self.lib.vars.microvms.vmsForHost "peer2peer";
+  pubVlanId = self.lib.vars.microvms.vlanIds.pub;
+  # ice_eswitch_br_set_pvid() short-circuits into a no-op when vid == 1, so the uplink/bridge
+  # must use hostNativeVlan = 1: any non-1 PVID on the uplink fails -EOPNOTSUPP, and leaves
+  # port->pvid leaking onto the eno1r* VF representor ports.
+  hostNativeVlan = 1;
+  vmTrunkVlans = lib.unique (
+    lib.filter (id: id != pubVlanId) (map (v: v.vlanId) (builtins.attrValues peerVms))
+  );
 in
 {
   networking.useDHCP = lib.mkDefault false;
@@ -46,12 +54,15 @@ in
   };
 
   # Switchdev bridge offloading FDB entries between bond0 (A/A VF LAG) and active VF representors.
-  # Keep VLANFiltering disabled: Linux 6.18 Intel ice switchdev + A/A VF-LAG hits kernel oopses
-  # and port-VLAN conflicts when bridge VLAN filtering is enabled on br0.
   systemd.network.netdevs."br0".netdevConfig = {
     Kind = "bridge";
     Name = "br0";
     MACAddress = "38:05:25:37:2b:d0";
+  };
+
+  systemd.network.netdevs."br0".bridgeConfig = {
+    VLANFiltering = true;
+    DefaultPVID = "none";
   };
 
   systemd.network.networks = {
@@ -84,6 +95,14 @@ in
         LinkLocalAddressing = "no";
       };
       linkConfig.RequiredForOnline = "carrier";
+      bridgeVLANs = [
+        {
+          VLAN = hostNativeVlan;
+          PVID = hostNativeVlan;
+          EgressUntagged = hostNativeVlan;
+        }
+      ]
+      ++ map (id: { VLAN = id; }) vmTrunkVlans;
     };
 
     "40-br0" = {
@@ -95,6 +114,13 @@ in
       };
 
       dhcpV6Config.WithoutRA = "solicit";
+      bridgeVLANs = [
+        {
+          VLAN = hostNativeVlan;
+          PVID = hostNativeVlan;
+          EgressUntagged = hostNativeVlan;
+        }
+      ];
     };
 
     "home-wg" = {
@@ -132,6 +158,13 @@ in
         LinkLocalAddressing = "no";
       };
       linkConfig.RequiredForOnline = "no";
+      bridgeVLANs = [
+        {
+          VLAN = vm.vlanId;
+          PVID = vm.vlanId;
+          EgressUntagged = vm.vlanId;
+        }
+      ];
     }
   ) peerVms;
 

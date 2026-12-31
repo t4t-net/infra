@@ -638,64 +638,67 @@ func TestProxyPerHostConcurrencyLimit(t *testing.T) {
 
 func TestProxyPerHostByteRateLimit(t *testing.T) {
 	upstream := newRecordingUpstream(t)
-	var clockMu sync.Mutex
-	now := time.Unix(1000, 0)
-	getNow := func() time.Time {
-		clockMu.Lock()
-		defer clockMu.Unlock()
-		return now
-	}
-	advance := func(d time.Duration) {
-		clockMu.Lock()
-		now = now.Add(d)
-		clockMu.Unlock()
-	}
-
 	auth := &fakeAuthenticator{hosts: map[string]string{
 		"100.64.0.1:1234": "secrets",
 		"100.64.0.2:1234": "cert-authority",
-		"100.64.0.3:1234": "monitoring",
-		"100.64.0.4:1234": "ghostholding",
 	}}
+	// 6000 bytes/min = 100 bytes/sec; burst capacity = 6000 bytes.
+	// Use a small bucket (600 bytes/min = 10 bytes/sec) so a second request
+	// clearly paces instead of aborting with 429.
 	handler := newTestHandler(t, auth, upstream.url, HandlerOptions{
 		MaxConnsPerHost: 4,
-		MaxBytesPerMin:  60,
-		MaxBodyBytes:    1024,
-		Now:             getNow,
+		MaxBytesPerMin:  6000, // 100 B/s
+		MaxBodyBytes:    1024 * 1024,
 	})
 
-	send := func(remote, body string) int {
-		req := httptest.NewRequest(http.MethodPost, "/insert/journald", strings.NewReader(body))
+	sendCtx := func(ctx context.Context, remote, body string) int {
+		req := httptest.NewRequest(http.MethodPost, "/insert/journald", strings.NewReader(body)).WithContext(ctx)
 		req.RemoteAddr = remote
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		return rec.Code
 	}
 
-	body60 := strings.Repeat("a", 60)
-	if code := send("100.64.0.1:1234", body60); code != http.StatusOK {
-		t.Fatalf("first 60B request = %d, want 200", code)
+	// First burst of 6020 bytes depletes the 6000-byte bucket by 20 bytes (~200ms debt).
+	start := time.Now()
+	if code := sendCtx(context.Background(), "100.64.0.1:1234", strings.Repeat("a", 6020)); code != http.StatusOK {
+		t.Fatalf("first burst = %d, want 200", code)
 	}
-	// Same host over budget -> 429.
-	if code := send("100.64.0.1:1234", body60); code != http.StatusTooManyRequests {
-		t.Fatalf("over-budget request = %d, want 429", code)
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("first burst should not sleep, took %v", elapsed)
 	}
-	// Other host still has its own bucket.
-	if code := send("100.64.0.2:1234", body60); code != http.StatusOK {
+
+	// Other host has its own independent bucket and completes immediately.
+	startOther := time.Now()
+	if code := sendCtx(context.Background(), "100.64.0.2:1234", strings.Repeat("b", 100)); code != http.StatusOK {
 		t.Fatalf("other host request = %d, want 200", code)
 	}
-	// Single request larger than the whole bucket -> 429.
-	if code := send("100.64.0.3:1234", strings.Repeat("b", 61)); code != http.StatusTooManyRequests {
-		t.Fatalf("oversized single request = %d, want 429", code)
+	if elapsed := time.Since(startOther); elapsed > 100*time.Millisecond {
+		t.Fatalf("other host should not be throttled, took %v", elapsed)
 	}
-	// After a minute the bucket refills and the first host can send again.
-	advance(61 * time.Second)
-	if code := send("100.64.0.1:1234", body60); code != http.StatusOK {
-		t.Fatalf("post-refill request = %d, want 200", code)
+
+	// Next request from first host must wait (~200ms) for the debt to refill, then succeed with 200.
+	startSecond := time.Now()
+	if code := sendCtx(context.Background(), "100.64.0.1:1234", "ok"); code != http.StatusOK {
+		t.Fatalf("paced second request = %d, want 200", code)
 	}
-	// Ensure rejected requests never reached upstream: first host 1 + second host 1 + post-refill 1 = 3.
-	if got := len(upstream.snapshot()); got != 3 {
-		t.Fatalf("upstream received %d requests, want 3", got)
+	if elapsed := time.Since(startSecond); elapsed < 120*time.Millisecond {
+		t.Fatalf("expected second request to pace for debt refill, only took %v", elapsed)
+	}
+
+	// Context cancellation while throttled must unblock promptly.
+	if code := sendCtx(context.Background(), "100.64.0.1:1234", strings.Repeat("c", 500)); code != http.StatusOK {
+		t.Fatalf("debt-inducing request = %d, want 200", code)
+	}
+	cancelCtx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	startCancel := time.Now()
+	code := sendCtx(cancelCtx, "100.64.0.1:1234", "cancelled")
+	if code == http.StatusOK {
+		t.Fatalf("expected cancelled throttled request not to succeed with 200")
+	}
+	if elapsed := time.Since(startCancel); elapsed > 500*time.Millisecond {
+		t.Fatalf("cancelled request took too long to unblock: %v", elapsed)
 	}
 }
 

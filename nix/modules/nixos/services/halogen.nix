@@ -6,19 +6,34 @@
 }:
 let
   # closed source, so pin th digest nd not just th tag. tags on ghcr can move
-  image = "ghcr.io/peonist-ai/halogen-flash-server:0.21.0@sha256:382e8296ff68fcd7deda7847a3bf4b55882d31041bec6bfb2dffe4ea9bb90de6";
+  image = "ghcr.io/peonist-ai/halogen-flash-server:0.27.0@sha256:b67fcd841c17e2a478eb76b1baaeae462038b9cdfe24087d14164196f2713f87";
   weightsRepo = "peonist-ai/halogen-qwen3.8-flash-next";
-  weightsRevision = "3842e1096091b74d1e62c1651bc6cf88dd6e063b";
+  weightsRevision = "73854aea140ad33cd300912dc89f111f24c3eee8";
   stateDir = "/var/lib/halogen";
   modelDir = "${stateDir}/models";
-  fetchedMarker = "${modelDir}/.${weightsRevision}";
-  # th same UD-Q4_K_XL llama-cpp serves. halogen repacks it into its own layout at startup, losslessly
-  ggufDir = "/var/lib/llama-models/UD-Q4_K_XL";
-  ggufFile = "Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf";
+  # names th file set, not just th revision: th old marker was touched when only mtp/vision/tokenizer
+  # were fetched, nd would let podman start without v2 + ngram on disk
+  fetchedMarker = "${modelDir}/.${weightsRevision}-v2";
+  # halogen's own checkpoint: 62.1GiB pinned, 4.16bpw, carries its draft head nd lookup table beside
+  # it. th UD-Q4_K_XL GGUF repacked into RAM is 78-80GiB nd costs ~25-28% decode (its K-quant dense
+  # rows stay bigger), so v2 is both faster nd leaves ~16GiB more host ram
+  checkpointFile = "qwen38-flash-next-v2.hgn";
   port = 8731;
 in
 {
-  options.rv32ima.services.halogen.enable = lib.mkEnableOption "Halogen LLM inference frontend";
+  options.rv32ima.services.halogen = {
+    enable = lib.mkEnableOption "Halogen LLM inference frontend";
+    fetchRateLimit = lib.mkOption {
+      type = lib.types.str;
+      default = "75M";
+      example = "50M";
+      description = ''
+        curl --limit-rate value for halogen-model-fetch. 75M is ~600 Mbit/s
+        (112GiB takes about 25 min) nd leaves ~400 Mbit of th house's gigabit line free.
+        0 = unlimited.
+      '';
+    };
+  };
 
   config = lib.mkIf config.rv32ima.services.halogen.enable {
     rv32ima.machine.impermanence.extraPersistDirectories = [
@@ -38,16 +53,17 @@ in
       }
     ];
 
-    # a GGUF carries no draft head halogen can run, so it needs th 1.4GiB head, th vision tower nd
-    # tokenizer from th weights repo. fetching them here keeps HALOGEN_DOWNLOAD unset, so th container
-    # makes no outbound connections. by hand, like llama-model-fetch:
+    # ~112GiB total: v2 checkpoint + its ngram lookup table + th 1.4GiB r2-ht4 draft head (0.20.7 on,
+    # picked up beside th checkpoint; HALOGEN_MTP_HEAD is GGUF-only) + vision tower + tokenizer.
+    # fetching them here keeps HALOGEN_DOWNLOAD unset, so th container makes no outbound connections.
+    # by hand, like llama-model-fetch:
     #   systemctl start --no-block halogen-model-fetch
     systemd-nix =
       { systemd, ... }:
       {
         units."halogen-model-fetch.service" = {
           Unit = {
-            Description = "fetch ${weightsRepo} draft head, vision tower nd tokenizer";
+            Description = "fetch ${weightsRepo} v2 checkpoint, ngram table, draft head, vision tower nd tokenizer";
             After = [ "network-online.target" ];
             Wants = [ "network-online.target" ];
           };
@@ -57,20 +73,49 @@ in
             ExecStart = systemd.script {
               inherit pkgs;
               name = "halogen-model-fetch";
-              runtimeInputs = [ pkgs.python3Packages.huggingface-hub ];
+              # curl --limit-rate instead of hf download (hf has no rate cap): one file at a time,
+              # resumable .part files, shaped 2 th house's connection. override with
+              # rv32ima.services.halogen.fetchRateLimit
+              runtimeInputs = [
+                pkgs.curl
+                pkgs.coreutils
+                pkgs.gawk
+              ];
               text = ''
-                # named files, not --include: hf's --include takes 1 pattern, nd a 2nd one is read as a filename
-                hf download ${weightsRepo} \
-                  qwen38-flash-next-mtp.hgn \
-                  qwen38-flash-next-vision.hgn \
-                  tokenizer/chat_template.jinja \
-                  tokenizer/generation_config.json \
-                  tokenizer/merges.txt \
-                  tokenizer/tokenizer.json \
-                  tokenizer/tokenizer_config.json \
-                  tokenizer/vocab.json \
-                  --revision ${weightsRevision} \
-                  --local-dir ${modelDir}
+                set -euo pipefail
+                base="https://huggingface.co/${weightsRepo}/resolve/${weightsRevision}"
+                files=(
+                  ${checkpointFile}
+                  qwen38-flash-next-ngram.hgn
+                  qwen38-flash-next-drafter-r2-ht4.hgn
+                  qwen38-flash-next-vision.hgn
+                  tokenizer/chat_template.jinja
+                  tokenizer/generation_config.json
+                  tokenizer/merges.txt
+                  tokenizer/tokenizer.json
+                  tokenizer/tokenizer_config.json
+                  tokenizer/vocab.json
+                )
+                for f in "''${files[@]}"; do
+                  out="${modelDir}/$f"
+                  part="$out.part"
+                  mkdir -p "$(dirname "$out")"
+                  if [ -e "$out" ]; then
+                    continue
+                  fi
+                  size=$(curl -fsIL "$base/$f" | awk 'BEGIN{IGNORECASE=1} /^content-length:/ {n=$2} END{gsub("\r","",n); print n}')
+                  if [ -n "$size" ] && [ -f "$part" ] && [ "$(stat -c%s "$part")" -ge "$size" ]; then
+                    mv -f "$part" "$out"
+                    continue
+                  fi
+                  echo "fetching $f (rate limit ${config.rv32ima.services.halogen.fetchRateLimit})"
+                  curl --fail --location --silent --show-error \
+                    --retry 5 --retry-delay 15 --retry-all-errors \
+                    --continue-at - \
+                    --limit-rate ${config.rv32ima.services.halogen.fetchRateLimit} \
+                    --output "$part" "$base/$f"
+                  mv -f "$part" "$out"
+                done
                 mkdir -p ${stateDir}/cache
                 touch ${fetchedMarker}
               '';
@@ -94,18 +139,15 @@ in
       autoStart = true;
       cmd = [ "all" ];
       volumes = [
-        "${ggufDir}:/gguf:ro"
         "${modelDir}:/models:ro"
         "${stateDir}/cache:/cache"
         "${config.rv32ima.secrets.templates."halogen/api-keys".path}:/run/secrets/api-keys:ro"
       ];
       environment = {
-        HALOGEN_CHECKPOINT = "/gguf/${ggufFile}";
-        HALOGEN_MTP_HEAD = "/models/qwen38-flash-next-mtp.hgn";
+        HALOGEN_CHECKPOINT = "/models/${checkpointFile}";
         HALOGEN_TOKENIZER = "/models/tokenizer";
-        # images. `1` would look beside th checkpoint, which 4 us is th read-only gguf dir, so name it.
-        # takes ~2GiB of RAM (already counted in th pool fit) nd adds ~1-4s 2 a request carrying an
-        # image. without it an image is a 400, so text behaviour is unchanged either way
+        # images. `1` would look beside th checkpoint, which here already is th right place, but name
+        # it anyway 2 b explicit. takes ~2GiB of RAM nd adds ~1-4s 2 a request carrying an image
         HALOGEN_VISION_TOWER = "/models/qwen38-flash-next-vision.hgn";
         HALOGEN_API_KEY_FILE = "/run/secrets/api-keys";
         HALOGEN_API_PORT = toString port;
@@ -113,11 +155,14 @@ in
         HALOGEN_CACHE_DIR = "/cache";
         # a 2nd request gets its own slot instead of evicting th first one's context
         HALOGEN_KV_SLOTS = "2";
-        # one full 262k conversation resident, or both slots at 131k
+        # one full 262k conversation resident, or both slots at 131k. keeping this at 262144 (19.8GiB
+        # device at default MAX_TOK) instead of default 524288 leaves ~7GiB more host page cache for
+        # th 47.7GiB ngram table, which never fits in ram anyway
         HALOGEN_KV_POOL_POSITIONS = "262144";
-        # th K-quant gguf holds 78-80GiB of weights, nd at th default 32768 th last pin lands under
-        # halogen's 16GiB floor on a ~122GiB box (upstream issue #80). costs ~9% prefill
-        HALOGEN_MAX_TOK = "16384";
+        # th default 32768 now fits: v2 pins 62.1GiB vs th GGUF's 78-80GiB, so no more 16384 cap (which
+        # was costing ~9% prefill). a request reserves prompt + max_tokens, so th working memory goes
+        # 8.1 -> 12.6GiB, still under th ~122GiB box with host reserve
+        HALOGEN_MAX_TOK = "32768";
         # th thinky experiment: request params r decorative on halogen (openai reasoning_effort gave
         # 118 vs 114 chars low-vs-high, nd anthropic thinking budget 0 still emitted a thinking block,
         # measured 2026-11-26), so this env var is th only knob. xhigh thinks thousands of tokens per

@@ -26,8 +26,9 @@
         {
           job_name = "tailscale-node-exporter";
           # untrusted tailnet nodes must not be able to redirect vmagent at loopback/IMDS
+          # (bare-metal hosts export ~5k-7k node_exporter samples, so cap at 50k not 5k)
           follow_redirects = false;
-          sample_limit = 5000;
+          sample_limit = 50000;
           http_sd_configs = [
             {
               url = "http://localhost:9242";

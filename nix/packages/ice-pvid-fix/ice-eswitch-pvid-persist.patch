@@ -10,26 +10,125 @@
  /**
 --- a/ice_eswitch_br.c
 +++ b/ice_eswitch_br.c
-@@ -619,6 +619,9 @@
+@@ -606,11 +606,26 @@
+ 		bridge->flags &= ~ICE_ESWITCH_BR_VLAN_FILTERING;
+ }
+ 
++static struct ice_vsi *
++ice_eswitch_br_get_sec_vf_vsi(struct ice_vsi *vsi)
++{
++	struct ice_pf *pf = vsi->back;
++	struct ice_vf *vf = vsi->vf;
++
++	if (!vf || !pf->lag || !pf->lag->primary || !pf->lag->bond_aa)
++		return NULL;
++	if (vf->vf_id >= ICE_MAX_SRIOV_VFS)
++		return NULL;
++
++	return pf->lag->sec_vf[vf->vf_id];
++}
++
+ static void
+ ice_eswitch_br_clear_pvid(struct ice_esw_br_port *port)
+ {
+ 	struct ice_vlan port_vlan = ICE_VLAN(ETH_P_8021Q, port->pvid, 0);
+ 	struct ice_vsi_vlan_ops *vlan_ops;
++	struct ice_vsi *sec_vsi;
+ 
+ 	vlan_ops = ice_get_compat_vsi_vlan_ops(port->vsi);
+ 
+@@ -619,6 +634,19 @@
  
  	ice_vf_vsi_disable_port_vlan(port->vsi);
  
 +	if (port->vsi->vf)
 +		port->vsi->vf->port_vlan_info = ICE_VLAN(0, 0, 0);
 +
++	sec_vsi = ice_eswitch_br_get_sec_vf_vsi(port->vsi);
++	if (sec_vsi) {
++		struct ice_vsi_vlan_ops *sec_ops;
++
++		sec_ops = ice_get_compat_vsi_vlan_ops(sec_vsi);
++		sec_ops->del_vlan(sec_vsi, &port_vlan);
++		sec_ops->clear_port_vlan(sec_vsi);
++		ice_vf_vsi_disable_port_vlan(sec_vsi);
++	}
++
  	port->pvid = 0;
  }
  
-@@ -685,6 +688,9 @@
+@@ -658,6 +686,7 @@
+ 	struct ice_vlan port_vlan = ICE_VLAN(ETH_P_8021Q, vlan->vid, 0);
+ 	struct device *dev = ice_pf_to_dev(port->vsi->back);
+ 	struct ice_vsi_vlan_ops *vlan_ops;
++	struct ice_vsi *sec_vsi;
+ 	int err;
+ 
+ 	if (port->pvid == vlan->vid || vlan->vid == 1)
+@@ -685,6 +714,26 @@
  	if (err)
  		return err;
  
 +	if (port->vsi->vf)
 +		port->vsi->vf->port_vlan_info = port_vlan;
 +
++	sec_vsi = ice_eswitch_br_get_sec_vf_vsi(port->vsi);
++	if (sec_vsi) {
++		struct ice_vsi_vlan_ops *sec_ops;
++
++		ice_vf_vsi_enable_port_vlan(sec_vsi);
++		sec_ops = ice_get_compat_vsi_vlan_ops(sec_vsi);
++		err = sec_ops->set_port_vlan(sec_vsi, &port_vlan);
++		if (err)
++			dev_warn(dev, "Failed to set port VLAN %u on secondary LAG VF %u VSI %u, err: %d\n",
++				 port_vlan.vid, port->vsi->vf->vf_id,
++				 sec_vsi->idx, err);
++		else if ((err = sec_ops->add_vlan(sec_vsi, &port_vlan)))
++			dev_warn(dev, "Failed to add port VLAN %u on secondary LAG VF %u VSI %u, err: %d\n",
++				 port_vlan.vid, port->vsi->vf->vf_id,
++				 sec_vsi->idx, err);
++	}
++
  	ice_eswitch_br_port_vlans_flush(port);
  	port->pvid = vlan->vid;
  
+--- a/ice_lag.c
++++ b/ice_lag.c
+@@ -6,6 +6,7 @@
+ #include "ice.h"
+ #include "ice_lib.h"
+ #include "ice_lag.h"
++#include "ice_vf_vsi_vlan_ops.h"
+ 
+ #define ICE_LAG_RES_SHARED	BIT(14)
+ #define ICE_LAG_RES_VALID	BIT(15)
+@@ -1923,7 +1924,25 @@
+ 					params.vf = vf;
+ 					nvsi = ice_vsi_setup(event_pf,
+ 							     &params);
+-					ice_lag_aa_clear_spoof(nvsi);
++					if (nvsi) {
++						ice_lag_aa_clear_spoof(nvsi);
++						if (ice_vf_is_port_vlan_ena(vf)) {
++							struct ice_vsi_vlan_ops *sec_ops;
++
++							ice_vf_vsi_enable_port_vlan(nvsi);
++							sec_ops = ice_get_compat_vsi_vlan_ops(nvsi);
++							if (sec_ops->set_port_vlan(nvsi, &vf->port_vlan_info))
++								dev_warn(ice_pf_to_dev(event_pf),
++									 "Failed to set port VLAN %u on secondary LAG VF %u VSI %u\n",
++									 vf->port_vlan_info.vid, vf->vf_id,
++									 nvsi->idx);
++							else if (sec_ops->add_vlan(nvsi, &vf->port_vlan_info))
++								dev_warn(ice_pf_to_dev(event_pf),
++									 "Failed to add port VLAN %u on secondary LAG VF %u VSI %u\n",
++									 vf->port_vlan_info.vid, vf->vf_id,
++									 nvsi->idx);
++						}
++					}
+ 					lag->sec_vf[vf->vf_id] = nvsi;
+ 				}
+ 			}
 --- a/ice_trace.h
 +++ b/ice_trace.h
 @@ -380,5 +380,5 @@

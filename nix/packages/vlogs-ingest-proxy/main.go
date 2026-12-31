@@ -336,26 +336,56 @@ func (b *tokenBucket) refillLocked() {
 	}
 }
 
-func (b *tokenBucket) Consume(n int64) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.refillLocked()
-	if float64(n) > b.tokens || float64(n) > b.capacity {
-		return false
+// Wait reserves n bytes from the token bucket, sleeping with context
+// cancellation instead of aborting streaming uploads. When a read exceeds
+// remaining tokens, tokens temporarily go negative and subsequent reads pace
+// until the debt refills, so systemd-journal-upload finishes backlog catch-ups
+// cleanly and saves its cursor instead of replaying in a 429 loop.
+func (b *tokenBucket) Wait(ctx context.Context, n int64) error {
+	if n <= 0 {
+		return nil
 	}
-	b.tokens -= float64(n)
-	return true
+	for {
+		b.mu.Lock()
+		b.refillLocked()
+		if b.tokens > 0 {
+			b.tokens -= float64(n)
+			b.mu.Unlock()
+			return nil
+		}
+		deficit := -b.tokens
+		if deficit < 1 {
+			deficit = 1
+		}
+		waitSec := deficit / b.ratePerSec
+		b.mu.Unlock()
+
+		waitDur := time.Duration(waitSec * float64(time.Second))
+		if waitDur < time.Millisecond {
+			waitDur = time.Millisecond
+		}
+		timer := time.NewTimer(waitDur)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
 }
 
 type rateLimitReader struct {
+	ctx    context.Context
 	r      io.ReadCloser
 	bucket *tokenBucket
 }
 
 func (rr *rateLimitReader) Read(p []byte) (int, error) {
 	n, err := rr.r.Read(p)
-	if n > 0 && !rr.bucket.Consume(int64(n)) {
-		return 0, errRateLimited
+	if n > 0 {
+		if waitErr := rr.bucket.Wait(rr.ctx, int64(n)); waitErr != nil {
+			return 0, waitErr
+		}
 	}
 	return n, err
 }
@@ -409,7 +439,7 @@ func NewProxyHandler(opts HandlerOptions) (*ProxyHandler, error) {
 		opts.MaxBytesPerMin = 20971520
 	}
 	if opts.MaxBodyBytes <= 0 {
-		opts.MaxBodyBytes = 67108864
+		opts.MaxBodyBytes = 268435456
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -531,14 +561,7 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.ContentLength >= 0 {
-		if !st.bucket.Consume(r.ContentLength) {
-			http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
-			return
-		}
-	} else {
-		r.Body = &rateLimitReader{r: r.Body, bucket: st.bucket}
-	}
+	r.Body = &rateLimitReader{ctx: r.Context(), r: r.Body, bucket: st.bucket}
 	r.Body = http.MaxBytesReader(w, r.Body, h.maxBodyBytes)
 
 	ctx := context.WithValue(r.Context(), verifiedHostKey{}, host)
@@ -555,7 +578,7 @@ func main() {
 		allowedTagsRaw = flag.String("allowed-tags", "tag:infra,tag:llm,tag:iris,tag:microvm,tag:nix-builder", "comma-separated Tailscale tags allowed to ingest logs")
 		maxConns       = flag.Int("max-conns-per-host", 4, "maximum concurrent ingest requests per verified host")
 		maxBytesPerMin = flag.Int64("max-bytes-per-min", 20971520, "maximum ingested bytes per minute per verified host")
-		maxBodyBytes   = flag.Int64("max-body-bytes", 67108864, "maximum request body size in bytes")
+		maxBodyBytes   = flag.Int64("max-body-bytes", 268435456, "maximum request body size in bytes")
 	)
 	flag.Parse()
 

@@ -60,7 +60,7 @@ let
     {
       hostName = cfg.config.networking.hostName;
       inherit tags;
-      inherit (ts) policy;
+      inherit (ts) policy nodeId;
       autoApproverServices = mergeListMaps [
         ts.policy.autoApprovers.services
         autoSvcApprovers
@@ -114,6 +114,12 @@ let
   deviceTags = builtins.listToAttrs (
     map (h: lib.nameValuePair h.hostName h.tags) (builtins.filter (h: h.tags != [ ]) perHost)
   );
+
+  deviceNodeIds = builtins.listToAttrs (
+    map (h: lib.nameValuePair h.hostName h.nodeId) (
+      builtins.filter (h: h.nodeId != null) perHost
+    )
+  );
 in
 {
   policy =
@@ -124,5 +130,5 @@ in
     // (lib.optionalAttrs (ssh != [ ]) { inherit ssh; })
     // (lib.optionalAttrs (tests != [ ]) { inherit tests; })
     // (lib.optionalAttrs (autoApprovers != { }) { inherit autoApprovers; });
-  inherit deviceTags;
+  inherit deviceTags deviceNodeIds;
 }

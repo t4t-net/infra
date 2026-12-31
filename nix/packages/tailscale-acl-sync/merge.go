@@ -11,8 +11,9 @@ import (
 )
 
 type DesiredState struct {
-	Policy     PolicyFragment      `json:"policy"`
-	DeviceTags map[string][]string `json:"deviceTags"`
+	Policy        PolicyFragment      `json:"policy"`
+	DeviceTags    map[string][]string `json:"deviceTags"`
+	DeviceNodeIds map[string]string   `json:"deviceNodeIds,omitempty"`
 }
 
 type PolicyFragment struct {

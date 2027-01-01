@@ -127,44 +127,11 @@ in
       };
     };
 
-    # Defense-in-depth guest egress firewall (luna has no sudo/root, so cannot alter rules):
-    # - pub0 may reach the public internet (nix cache, PyPI, crates, git) and vlan200 gateway
-    #   for DHCP/DNS/NDP, but never RFC1918, Tailscale CGNAT/ULA, OOB LAN, SEA /24 /48 prefixes,
-    #   ghostholding uplink IPs, or TCP port 25.
-    # - mgmt0 drops unsolicited outbound so the guest can never initiate connections to peer2peer.
-    # - tailscale0 is governed by Tailscale ACLs (tag:luna-compute has zero outbound grants).
-    networking.firewall.extraCommands = ''
-      ip46tables -D OUTPUT -j luna-egress 2>/dev/null || true
-      ip46tables -F luna-egress 2>/dev/null || true
-      ip46tables -X luna-egress 2>/dev/null || true
-      ip46tables -N luna-egress
-
-      # Never allow guest-initiated connections toward peer2peer over mgmt0
-      ip46tables -A luna-egress -o mgmt0 -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
-      ip46tables -A luna-egress -o mgmt0 -j DROP
-
-      # pub0: allow established, NDP/ICMPv6, DHCP, and DNS to the vlan200 gateway only
-      ip46tables -A luna-egress -o pub0 -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
-      ip6tables -A luna-egress -o pub0 -p ipv6-icmp -j RETURN
-      iptables -A luna-egress -o pub0 -p udp --sport 68 --dport 67 -j RETURN
-      ip6tables -A luna-egress -o pub0 -p udp --sport 546 --dport 547 -j RETURN
-      iptables -A luna-egress -o pub0 -d 23.190.72.129/32 -p udp --dport 53 -j RETURN
-      iptables -A luna-egress -o pub0 -d 23.190.72.129/32 -p tcp --dport 53 -j RETURN
-      ip6tables -A luna-egress -o pub0 -d 2620:c2:2000:200::1/128 -p udp --dport 53 -j RETURN
-      ip6tables -A luna-egress -o pub0 -d 2620:c2:2000:200::1/128 -p tcp --dport 53 -j RETURN
-
-      # pub0: block SMTP spam and all private / fleet / colo / home-tunnel prefixes
-      ip46tables -A luna-egress -o pub0 -p tcp --dport 25 -j DROP
-      iptables -A luna-egress -o pub0 -d 10.0.0.0/8,100.64.0.0/10,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,23.190.72.0/24,199.255.18.181/32 -j DROP
-      ip6tables -A luna-egress -o pub0 -d fc00::/7,fe80::/10,2620:c2:2000::/48,2606:7940:32:3c::/120 -j DROP
-
-      ip46tables -I OUTPUT 1 -j luna-egress
-    '';
-    networking.firewall.extraStopCommands = ''
-      ip46tables -D OUTPUT -j luna-egress 2>/dev/null || true
-      ip46tables -F luna-egress 2>/dev/null || true
-      ip46tables -X luna-egress 2>/dev/null || true
-    '';
+    # Egress isolation is enforced outside the guest (immune to guest root privesc):
+    # - E810 hardware PVID vlan201 on peer2peer (zero L2 adjacency to vlan200 or vlan100)
+    # - Spectrum-1 hardware tc flower (blocks.microvm, skip_sw) + mangle FORWARD on ghostholding
+    # - Host-side microvm0 INPUT + FORWARD drops on peer2peer
+    # - Tailscale ACLs (tag:luna-compute has zero outbound grants)
 
     environment.systemPackages = with pkgs; [
       bashInteractive

@@ -48,6 +48,14 @@ let
       dhcp6Range = "2620:c2:2000:200::10,2620:c2:2000:200::250,64,24h";
       pxe = false;
     };
+    sandbox = {
+      id = 201;
+      ipv4 = "23.190.72.193/28";
+      ipv6 = "2620:c2:2000:201::1/64";
+      dhcp4Range = "23.190.72.194,23.190.72.206,255.255.255.240,24h";
+      dhcp6Range = "2620:c2:2000:201::10,2620:c2:2000:201::250,64,24h";
+      pxe = false;
+    };
   };
 
   peers = {
@@ -58,7 +66,10 @@ let
         "swp4"
       ];
       nativeVlan = "pub";
-      taggedVlans = [ "microvm" ];
+      taggedVlans = [
+        "microvm"
+        "sandbox"
+      ];
       mac = "38:05:25:37:2b:d0";
       leases.pub = {
         ipv4 = "23.190.72.45";
@@ -261,6 +272,178 @@ let
   vmIpv6s = lib.concatMap (v: lib.optional (v ? ipv6) (lib.toLower v.ipv6)) (
     lib.attrValues self.lib.vars.microvms.vms
   );
+
+  # Hardware-enforced Spectrum-1 ingress ACLs for isolated microVM VLANs arriving from peer2peer
+  # (swp3/swp4). Grouped all IPv4 first then all IPv6 so the whole block fits in 2 TCAM regions
+  # (IPv4 = 3 key blocks: 0xB0+0x31+0x33; IPv6 = 4 key blocks: 0xB0+0x60+0x65+0x33; max 6 on SP1).
+  # Untagged peer2peer bare-metal frames get PVID 100 in hardware, so vlan_id 200/201 never touch pub.
+  isolatedVlans = [
+    vlans.microvm
+    vlans.sandbox
+  ];
+  isolatedDropV4 = [
+    "23.190.72.0/24" # vlan100 bare-metal hosts, sibling microVM VLANs, iris, non-DNS/DHCP on ghostholding
+    "199.255.18.181/32" # ghostholding uplink IP
+    "10.0.0.0/8"
+    "100.64.0.0/10"
+    "127.0.0.0/8"
+    "169.254.0.0/16"
+    "172.16.0.0/12" # covers 172.20.2.0/24 OOB mgmt LAN (AMT/BMCs/PDU)
+    "192.168.0.0/16"
+  ];
+  isolatedDropV6 = [
+    "2620:c2:2000::/48" # vlan100, sibling microVM VLANs, home LAN :1::/64, iris :2::/64
+    "2606:7940:32:3c::/120" # ghostholding uplink IPv6
+    "fc00::/7" # ULA + Tailscale fd7a:115c:a1e0::/48
+  ];
+  mkVlanIpv4Rules =
+    v:
+    let
+      vid = v.id;
+      gw4 = "${gatewayIp v.ipv4}/32";
+    in
+    [
+      {
+        name = "pass-v${toString vid}-dns4-udp";
+        protocol = "802.1q";
+        match = {
+          vlanId = vid;
+          vlanEthtype = "ipv4";
+          ipProto = "udp";
+          dstIp = gw4;
+          dstPort = 53;
+        };
+        action = "pass";
+      }
+      {
+        name = "pass-v${toString vid}-dns4-tcp";
+        protocol = "802.1q";
+        match = {
+          vlanId = vid;
+          vlanEthtype = "ipv4";
+          ipProto = "tcp";
+          dstIp = gw4;
+          dstPort = 53;
+        };
+        action = "pass";
+      }
+      {
+        name = "pass-v${toString vid}-dhcp4";
+        protocol = "802.1q";
+        match = {
+          vlanId = vid;
+          vlanEthtype = "ipv4";
+          ipProto = "udp";
+          dstIp = gw4;
+          dstPort = 67;
+        };
+        action = "pass";
+      }
+    ]
+    ++ map (dstIp: {
+      name = "drop-v${toString vid}-ip-${dstIp}";
+      protocol = "802.1q";
+      match = {
+        vlanId = vid;
+        vlanEthtype = "ipv4";
+        inherit dstIp;
+      };
+      action = "drop";
+    }) isolatedDropV4
+    ++ [
+      {
+        name = "drop-v${toString vid}-ip-tcp-25";
+        protocol = "802.1q";
+        match = {
+          vlanId = vid;
+          vlanEthtype = "ipv4";
+          ipProto = "tcp";
+          dstPort = 25;
+        };
+        action = "drop";
+      }
+    ];
+  mkVlanIpv6Rules =
+    v:
+    let
+      vid = v.id;
+      gw6 = "${gatewayIp v.ipv6}/128";
+    in
+    [
+      {
+        name = "pass-v${toString vid}-dns6-udp";
+        protocol = "802.1q";
+        match = {
+          vlanId = vid;
+          vlanEthtype = "ipv6";
+          ipProto = "udp";
+          dstIp = gw6;
+          dstPort = 53;
+        };
+        action = "pass";
+      }
+      {
+        name = "pass-v${toString vid}-dns6-tcp";
+        protocol = "802.1q";
+        match = {
+          vlanId = vid;
+          vlanEthtype = "ipv6";
+          ipProto = "tcp";
+          dstIp = gw6;
+          dstPort = 53;
+        };
+        action = "pass";
+      }
+      {
+        name = "pass-v${toString vid}-dhcp6";
+        protocol = "802.1q";
+        match = {
+          vlanId = vid;
+          vlanEthtype = "ipv6";
+          ipProto = "udp";
+          dstIp = gw6;
+          dstPort = 547;
+        };
+        action = "pass";
+      }
+      {
+        name = "pass-v${toString vid}-icmp6-gw";
+        protocol = "802.1q";
+        match = {
+          vlanId = vid;
+          vlanEthtype = "ipv6";
+          ipProto = "icmpv6";
+          dstIp = gw6;
+        };
+        action = "pass";
+      }
+    ]
+    ++ map (dstIp: {
+      name = "drop-v${toString vid}-ipv6-${dstIp}";
+      protocol = "802.1q";
+      match = {
+        vlanId = vid;
+        vlanEthtype = "ipv6";
+        inherit dstIp;
+      };
+      action = "drop";
+    }) isolatedDropV6
+    ++ [
+      {
+        name = "drop-v${toString vid}-ipv6-tcp-25";
+        protocol = "802.1q";
+        match = {
+          vlanId = vid;
+          vlanEthtype = "ipv6";
+          ipProto = "tcp";
+          dstPort = 25;
+        };
+        action = "drop";
+      }
+    ];
+  microvmTcFlowerRules =
+    (lib.concatMap mkVlanIpv4Rules isolatedVlans)
+    ++ (lib.concatMap mkVlanIpv6Rules isolatedVlans);
 in
 assert lib.assertMsg (
   lib.length (lib.unique allPorts) == lib.length allPorts
@@ -329,25 +512,50 @@ assert lib.assertMsg (
       allowedTCPPorts = [ 53 ];
     };
 
-    # cattle microVMs on vlan200 must never reach the OOB mgmt LAN (172.20.2.0/24: AMT/BMCs/PDU),
-    # RFC1918/CGNAT/ULA, wg0, vlan100 host LAN, or TCP port 25. mangle FORWARD catches CPU-punted
-    # paths (like 01-mgmt and wg0) ahead of filter chains.
+    networking.firewall.interfaces.vlan201 = {
+      allowedUDPPorts = [
+        53
+        67
+        68
+        547
+      ];
+      allowedTCPPorts = [ 53 ];
+    };
+
+    # Primary line-rate egress enforcement in Spectrum-1 ASIC hardware for isolated microVM VLANs
+    # (vlan200 + vlan201) arriving on peer2peer's switch ports (swp3/swp4). Immune to guest root
+    # privilege escalation and catches ASIC-offloaded inter-VLAN flows that never hit iptables.
+    networking.tcFlower.blocks.microvm = {
+      id = 23;
+      direction = "ingress";
+      interfaces = peers.peer2peer.ports;
+      rules = microvmTcFlowerRules;
+    };
+
+    # Software belt-and-suspenders for CPU-punted forwarding (01-mgmt OOB LAN, wg0) alongside
+    # Spectrum-1 hardware tcFlower rules above.
     networking.firewall.extraCommands = ''
-      ip46tables -t mangle -D FORWARD -i vlan200 -j vlan200-egress 2>/dev/null || true
-      ip46tables -t mangle -F vlan200-egress 2>/dev/null || true
-      ip46tables -t mangle -X vlan200-egress 2>/dev/null || true
-      ip46tables -t mangle -N vlan200-egress
-      ip46tables -t mangle -A vlan200-egress -o wg0 -j DROP
-      ip46tables -t mangle -A vlan200-egress -o vlan100 -j DROP
-      ip46tables -t mangle -A vlan200-egress -p tcp --dport 25 -j DROP
-      iptables -t mangle -A vlan200-egress -d 10.0.0.0/8,100.64.0.0/10,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16 -j DROP
-      ip6tables -t mangle -A vlan200-egress -d fc00::/7,fe80::/10 -j DROP
-      ip46tables -t mangle -A FORWARD -i vlan200 -j vlan200-egress
+      for iface in vlan200 vlan201; do
+        ip46tables -t mangle -D FORWARD -i "$iface" -j microvm-egress 2>/dev/null || true
+      done
+      ip46tables -t mangle -F microvm-egress 2>/dev/null || true
+      ip46tables -t mangle -X microvm-egress 2>/dev/null || true
+      ip46tables -t mangle -N microvm-egress
+      ip46tables -t mangle -A microvm-egress -o wg0 -j DROP
+      ip46tables -t mangle -A microvm-egress -o vlan100 -j DROP
+      ip46tables -t mangle -A microvm-egress -p tcp --dport 25 -j DROP
+      iptables -t mangle -A microvm-egress -d 10.0.0.0/8,100.64.0.0/10,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16 -j DROP
+      ip6tables -t mangle -A microvm-egress -d fc00::/7,fe80::/10 -j DROP
+      for iface in vlan200 vlan201; do
+        ip46tables -t mangle -A FORWARD -i "$iface" -j microvm-egress
+      done
     '';
     networking.firewall.extraStopCommands = ''
-      ip46tables -t mangle -D FORWARD -i vlan200 -j vlan200-egress 2>/dev/null || true
-      ip46tables -t mangle -F vlan200-egress 2>/dev/null || true
-      ip46tables -t mangle -X vlan200-egress 2>/dev/null || true
+      for iface in vlan200 vlan201; do
+        ip46tables -t mangle -D FORWARD -i "$iface" -j microvm-egress 2>/dev/null || true
+      done
+      ip46tables -t mangle -F microvm-egress 2>/dev/null || true
+      ip46tables -t mangle -X microvm-egress 2>/dev/null || true
     '';
 
     services.atftpd = {

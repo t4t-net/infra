@@ -329,6 +329,27 @@ assert lib.assertMsg (
       allowedTCPPorts = [ 53 ];
     };
 
+    # cattle microVMs on vlan200 must never reach the OOB mgmt LAN (172.20.2.0/24: AMT/BMCs/PDU),
+    # RFC1918/CGNAT/ULA, wg0, vlan100 host LAN, or TCP port 25. mangle FORWARD catches CPU-punted
+    # paths (like 01-mgmt and wg0) ahead of filter chains.
+    networking.firewall.extraCommands = ''
+      ip46tables -t mangle -D FORWARD -i vlan200 -j vlan200-egress 2>/dev/null || true
+      ip46tables -t mangle -F vlan200-egress 2>/dev/null || true
+      ip46tables -t mangle -X vlan200-egress 2>/dev/null || true
+      ip46tables -t mangle -N vlan200-egress
+      ip46tables -t mangle -A vlan200-egress -o wg0 -j DROP
+      ip46tables -t mangle -A vlan200-egress -o vlan100 -j DROP
+      ip46tables -t mangle -A vlan200-egress -p tcp --dport 25 -j DROP
+      iptables -t mangle -A vlan200-egress -d 10.0.0.0/8,100.64.0.0/10,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16 -j DROP
+      ip6tables -t mangle -A vlan200-egress -d fc00::/7,fe80::/10 -j DROP
+      ip46tables -t mangle -A FORWARD -i vlan200 -j vlan200-egress
+    '';
+    networking.firewall.extraStopCommands = ''
+      ip46tables -t mangle -D FORWARD -i vlan200 -j vlan200-egress 2>/dev/null || true
+      ip46tables -t mangle -F vlan200-egress 2>/dev/null || true
+      ip46tables -t mangle -X vlan200-egress 2>/dev/null || true
+    '';
+
     services.atftpd = {
       enable = true;
       root = "${pkgs.rv32ima.ipxe-bootstrap}";

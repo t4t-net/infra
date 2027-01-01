@@ -44,10 +44,10 @@
               source_labels = [ "__meta_tailscale_device_hostname" ];
               target_label = "tailscale_hostname";
             }
-            # only scrape known fleet servers (plus canary); drop laptops/phones/unknown devices
+            # only scrape known fleet servers (plus cattle microVMs); drop laptops/phones/unknown devices
             {
               source_labels = [ "__meta_tailscale_device_hostname" ];
-              regex = "(canary|cert-authority|experimental-skin|ghostholding|iris|monitoring|nix-builder|pawpatch|peer2peer|psychoboost|secrets)";
+              regex = "(canary|cert-authority|experimental-skin|ghostholding|iris|luna-compute|monitoring|nix-builder|pawpatch|peer2peer|psychoboost|secrets)";
               action = "keep";
             }
             {

@@ -48,6 +48,21 @@
           ./nix-builder.nix
         ];
       };
+      vms.luna-compute = {
+        vcpu = 16;
+        mem = 32768;
+        extraPersistDirs = [
+          {
+            path = /home/luna;
+            mode = "0700";
+            owner = "luna";
+            group = "users";
+          }
+        ];
+        modules = [
+          ./luna-compute.nix
+        ];
+      };
     };
 
     # head -c4 /dev/urandom | od -A none -t x4
@@ -63,6 +78,7 @@
         tagOwners = {
           "tag:auto-deploy" = [ "autogroup:admin" ];
           "tag:infra" = [ "autogroup:admin" ];
+          "tag:luna-compute" = [ "autogroup:admin" ];
           "tag:media-services" = [ "autogroup:admin" ];
           "tag:microvm" = [ "autogroup:admin" ];
           "tag:nix-builder" = [ "autogroup:admin" ];
@@ -115,6 +131,25 @@
               "tag:monitoring:22"
               "tag:monitoring:9427"
               "tag:idp:443"
+            ];
+          }
+          {
+            src = "tag:luna-compute";
+            deny = [
+              "tag:bao:443"
+              "tag:bao:8201"
+              "tag:ca:80"
+              "tag:ca:443"
+              "tag:infra:22"
+              "tag:monitoring:22"
+              "tag:monitoring:9427"
+              "tag:idp:443"
+              "tag:nix-builder:22"
+              "tag:zoomies:443"
+              "tag:media-services:443"
+              "tag:nocturne:443"
+              "tag:pod4:3000"
+              "tag:llm:443"
             ];
           }
         ];
@@ -189,9 +224,16 @@
       };
     };
 
-    systemd-nix.dropIns."samba-smbd.service".tailscale.Unit = {
-      After = [ "tailscaled.service" ];
-      Wants = [ "tailscaled.service" ];
+    systemd-nix.dropIns = {
+      "samba-smbd.service".tailscale.Unit = {
+        After = [ "tailscaled.service" ];
+        Wants = [ "tailscaled.service" ];
+      };
+      # keep peer2peer host services (plex, nocturne) and nix-builder responsive under heavy compute load
+      "microvm@luna-compute.service".compute-qos.Service = {
+        CPUWeight = 20;
+        IOWeight = 20;
+      };
     };
 
     rv32ima.machine.backup = {

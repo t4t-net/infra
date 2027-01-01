@@ -78,6 +78,13 @@
             src = "tag:llm";
             deny = [ "tag:ca:443" ];
           }
+          {
+            src = "tag:luna-compute";
+            deny = [
+              "tag:ca:80"
+              "tag:ca:443"
+            ];
+          }
         ];
       };
     };

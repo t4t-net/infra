@@ -50,6 +50,7 @@ let
   vlanIds = {
     pub = 100;
     microvm = 200;
+    sandbox = 201;
   };
 
   # Single source of truth for cattle microVM identities and ghostholding DHCP/DNS leases.
@@ -70,6 +71,14 @@ let
       vlan = "microvm";
       ipv4 = "23.190.72.131";
       ipv6 = "2620:c2:2000:200::131";
+    };
+    luna-compute = {
+      host = "peer2peer";
+      index = 3;
+      machineID = "cb114f41dd99e2936f2b1d075e11ba8b";
+      vlan = "sandbox";
+      ipv4 = "23.190.72.194";
+      ipv6 = "2620:c2:2000:201::194";
     };
   };
 

@@ -55,6 +55,9 @@ in
           "nocturne-recorder.service"
         ];
         Wants = [ "network-online.target" ];
+        RequiresMountsFor = lib.mkIf config.rv32ima.services.nocturneRecorder.enable [
+          "/var/lib/nocturne-recorder"
+        ];
       };
       Service = {
         Environment.TZ = "America/Los_Angeles";
@@ -67,7 +70,7 @@ in
         StateDirectory = "nocturne-brain";
         StateDirectoryMode = "0700";
         BindReadOnlyPaths = [
-          "-/var/lib/private/nocturne-recorder:/run/nocturne-recorder"
+          "-/var/lib/nocturne-recorder:/run/nocturne-recorder"
         ];
         UMask = "0077";
         ProtectHome = true;

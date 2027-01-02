@@ -553,6 +553,26 @@
           };
         }
         {
+          alert = "NocturneRecorderDown";
+          expr = ''node_systemd_unit_state{job="tailscale-node-exporter", name="nocturne-recorder.service", state="active"} == 0'';
+          "for" = "5m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "nocturne-recorder.service is not active on {{ $labels.tailscale_hostname }}";
+            description = "nocturne-recorder.service has been down or crash-looping for 5 minutes — raw Pod 4 telemetry is not being archived.";
+          };
+        }
+        {
+          alert = "NocturneRecorderArchivesUnreadable";
+          expr = ''up{job="nocturne-brain"} == 1 and nocturne_recorder_archive_files{job="nocturne-brain"} == 0'';
+          "for" = "10m";
+          labels.severity = "warn";
+          annotations = {
+            summary = "nocturne-brain sees 0 raw telemetry archives";
+            description = "nocturne-brain is up but reports 0 readable .jsonl.gz files in /run/nocturne-recorder for 10 minutes (bind-mount or permission regression?).";
+          };
+        }
+        {
           alert = "NocturneRecorderArchiveStale";
           expr = ''(nocturne_recorder_latest_archive_mtime_timestamp_seconds{job="nocturne-brain"} > 0) and ((time() - nocturne_recorder_latest_archive_mtime_timestamp_seconds{job="nocturne-brain"}) > 300)'';
           "for" = "10m";
